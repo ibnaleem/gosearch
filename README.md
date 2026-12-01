@@ -31,6 +31,8 @@ I initially wrote this project to learn Go, an upcoming programming language use
 
 GoSearch isn't limited to searching websites; it can search **900k leaked credentials** from [HudsonRock's Cybercrime Intelligence API](https://cavalier.hudsonrock.com/api/json/v2/osint-tools/search-by-username?username=mrrobot), over **3.2 billion leaked credentials** from [ProxyNova's Combination Of Many Breaches API](https://www.proxynova.com/tools/comb/), and **18 billion leaked credentials** from BreachDirectory.org with an API key (see [Use Cases](#use-cases))
 
+It also checks whether the username appears in infostealer logs with [Dark Radar's free API](https://darkradar.com/docs/free-api) (no API key; last seen month and malware family).
+
 ## Installation
 > [!WARNING]  
 > If you are on 32-bit architecture, please [use this branch](https://github.com/ibnaleem/gosearch/tree/32-bit) or GoSearch will fail to build. For an in-depth overview of this issue, please see [#72](https://github.com/ibnaleem/gosearch/issues/72)

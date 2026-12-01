@@ -16,6 +16,7 @@ import (
 	"github.com/ibnaleem/gosearch/internal/file"
 	"github.com/ibnaleem/gosearch/internal/modules"
 	"github.com/ibnaleem/gosearch/internal/modules/breachdirectory"
+	"github.com/ibnaleem/gosearch/internal/modules/darkradar"
 	"github.com/ibnaleem/gosearch/internal/modules/github"
 	"github.com/ibnaleem/gosearch/internal/modules/gravatar"
 	"github.com/ibnaleem/gosearch/internal/modules/hudsonrock"
@@ -107,6 +108,7 @@ func main() {
 	results := runModules(ctx, os.Stdout, username, []func(io.Writer) modules.Module{
 		func(w io.Writer) modules.Module { return gravatar.NewGravatarClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return hudsonrock.NewHudsonRockClient(w, fileWriter) },
+		func(w io.Writer) modules.Module { return darkradar.NewDarkRadarClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return keybase.NewKeyBaseClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return proxynova.NewProxyNovaClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return github.NewGitHubClient(w, fileWriter) },
