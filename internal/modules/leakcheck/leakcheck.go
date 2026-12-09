@@ -92,7 +92,7 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 		return nil, err
 	}
 
-	emails := commonEmails(query)
+	emails := modules.CommonEmails(query)
 
 	fmt.Fprintln(lc.out, config.SEPERATOR)
 	theme.Cyan("[*] Generated common email addresses for ", query, ":").Fprintln(lc.out)

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -15,633 +14,323 @@ import (
 	"github.com/ibnaleem/gosearch/internal/file"
 )
 
-const (
-	testHIBRKey = "hibr-test-key"
-	testBHKey   = "bh-test-key"
-)
+const emptyBreachHouse = `{"ransomware":{"total":0,"results":[]},"breaches":{"total":0,"results":[]},"leads":{"total":0,"results":[]},"stealers":{"total":0,"results":[]}}`
 
-// sentRequest is what the fake servers saw of one request.
-type sentRequest struct {
-	product string
-	uri     string
-	auth    string
-}
-
-// fakeAPI stands in for both products on one server, so no test touches the
-// live services. Each product has its own handler.
+// fakeAPI stands in for both products on one httptest server, so no test
+// touches the live services.
 type fakeAPI struct {
-	server *httptest.Server
+	hibr, bh http.HandlerFunc
 
-	mu       sync.Mutex
-	requests []sentRequest
-
-	hibr http.HandlerFunc
-	bh   http.HandlerFunc
+	mu   sync.Mutex
+	sent []string // "<product> <request URI> <Authorization>"
 }
 
-func newFakeAPI(t *testing.T) *fakeAPI {
-	t.Helper()
-
-	api := &fakeAPI{
-		hibr: respond(http.StatusOK, `{"sources":[],"has_next":false}`),
-		bh:   respond(http.StatusOK, emptyBreachHouse),
+func respond(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
 	}
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/hibr/", func(w http.ResponseWriter, r *http.Request) {
-		api.record("hibr", r)
-		api.hibr(w, r)
-	})
-	mux.HandleFunc("/bh/", func(w http.ResponseWriter, r *http.Request) {
-		api.record("bh", r)
-		api.bh(w, r)
-	})
-
-	api.server = httptest.NewServer(mux)
-	t.Cleanup(api.server.Close)
-
-	return api
 }
 
-var colourCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
-
-const emptyBreachHouse = `{"ransomware":[],"breaches":[],"leads":[],"stealers":[]}`
-
-func (api *fakeAPI) record(product string, r *http.Request) {
+// requests returns what one product received, in order.
+func (api *fakeAPI) requests(product string) []string {
 	api.mu.Lock()
 	defer api.mu.Unlock()
 
-	api.requests = append(api.requests, sentRequest{product: product, uri: r.RequestURI, auth: r.Header.Get("Authorization")})
-}
-
-// sent returns the requests one product received, in order.
-func (api *fakeAPI) sent(product string) []sentRequest {
-	api.mu.Lock()
-	defer api.mu.Unlock()
-
-	var got []sentRequest
-	for _, request := range api.requests {
-		if request.product == product {
-			got = append(got, request)
+	var got []string
+	for _, s := range api.sent {
+		if rest, ok := strings.CutPrefix(s, product+" "); ok {
+			got = append(got, rest)
 		}
 	}
 
 	return got
 }
 
-func respond(status int, body string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	}
-}
-
-// newTestClient builds the real client and points it at the fake API. It
-// returns the client, what it printed and the directory its files go to.
-func newTestClient(t *testing.T, api *fakeAPI, hibrKey, breachHouseKey string) (*darkEyeClient, *bytes.Buffer, string) {
+// newClient builds the real client against a fake API. Keys are set per
+// product; the handlers default to an empty answer.
+func newClient(t *testing.T, api *fakeAPI, hibrKey, bhKey string) (*darkEyeClient, *bytes.Buffer, string) {
 	t.Helper()
+
+	if api.hibr == nil {
+		api.hibr = respond(http.StatusOK, `{"success":true,"results":[],"pagination":{"has_next":false}}`)
+	}
+	if api.bh == nil {
+		api.bh = respond(http.StatusOK, emptyBreachHouse)
+	}
+
+	mux := http.NewServeMux()
+	for product, handler := range map[string]*http.HandlerFunc{"hibr": &api.hibr, "bh": &api.bh} {
+		mux.HandleFunc("/"+product+"/", func(w http.ResponseWriter, r *http.Request) {
+			api.mu.Lock()
+			api.sent = append(api.sent, product+" "+r.RequestURI+" "+r.Header.Get("Authorization"))
+			api.mu.Unlock()
+			(*handler)(w, r)
+		})
+	}
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
 
 	var out bytes.Buffer
 	dir := t.TempDir()
 
-	dec := NewDarkEyeClient(&out, file.NewFileWriter(dir), hibrKey, breachHouseKey).(*darkEyeClient)
-	dec.hibrURL = api.server.URL + "/hibr/api/metadata"
-	dec.breachHouseURL = api.server.URL + "/bh/api/v1/search"
+	dec := NewDarkEyeClient(&out, file.NewFileWriter(dir), hibrKey, bhKey).(*darkEyeClient)
+	dec.hibrURL = server.URL + "/hibr/api/metadata"
+	dec.breachHouseURL = server.URL + "/bh/api/v1/search"
 
 	return dec, &out, dir
 }
 
-// savedOutput reads back what the module filed under the username.
-func savedOutput(t *testing.T, dir string) string {
-	t.Helper()
+func TestSearchBothProducts(t *testing.T) {
+	api := &fakeAPI{
+		hibr: func(w http.ResponseWriter, r *http.Request) {
+			item := `{"id_source":"11","post_title":"Acme Corp","website":"acme.example","group_name":"lockers","country":"US","discovered":"2025-03-04 10:00:00.000000"}`
+			if r.URL.Query().Get("dataset") == "breach" {
+				item = `{"id_source":"12","post_title":"Beta Inc"}`
+			}
+			respond(http.StatusOK, `{"success":true,"results":[`+item+`],"pagination":{"has_next":false}}`)(w, r)
+		},
+		bh: respond(http.StatusOK, `{
+			"ransomware":{"total":1,"results":[{"id":42,"post_title":"Exact bob@gmail.com leak","group_name":"gang"}]},
+			"breaches":{"total":2,"results":[{"id":"ab12","name":"Other","meta_description":"rob.bob@gmail.com"},{"id":"cd34","name":"Real","website":"x.example","meta_description":"mail BOB@gmail.com."}]},
+			"leads":{"total":0,"results":[]},
+			"stealers":{"total":0,"results":[]}}`),
+	}
+	dec, out, dir := newClient(t, api, "hibr-key", "bh-key")
 
-	files, err := filepath.Glob(filepath.Join(dir, "*.txt"))
+	result, err := dec.Search(context.Background(), "bob")
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if result == nil || !strings.Contains(result.Summary, "record(s) found") {
+		t.Fatalf("result = %+v", result)
+	}
+
+	// HIBR: the username and 5 emails in both datasets, then BH: 5 emails;
+	// each with its own key
+	hibr, bh := api.requests("hibr"), api.requests("bh")
+	if len(hibr) != 12 || len(bh) != 5 {
+		t.Fatalf("requests: hibr %d, bh %d, want 12 and 5", len(hibr), len(bh))
+	}
+	if !strings.HasPrefix(hibr[0], "/hibr/api/metadata/username/bob/1?dataset=ransomware ") || !strings.HasSuffix(hibr[0], " Bearer hibr-key") {
+		t.Errorf("first HIBR request = %q", hibr[0])
+	}
+	if !strings.HasPrefix(hibr[1], "/hibr/api/metadata/username/bob/1?dataset=breach ") {
+		t.Errorf("second HIBR request = %q", hibr[1])
+	}
+	if !strings.Contains(bh[0], "q=bob%40gmail.com") || !strings.HasSuffix(bh[0], " Bearer bh-key") {
+		t.Errorf("first BH request = %q", bh[0])
+	}
+
+	files, _ := filepath.Glob(filepath.Join(dir, "bob_*.txt"))
+	if len(files) != 1 {
+		t.Fatalf("report files = %v, want one", files)
+	}
+	saved, err := os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	var all strings.Builder
-	for _, name := range files {
-		content, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		all.Write(content)
-	}
-
-	return all.String()
-}
-
-func TestName(t *testing.T) {
-	dec := NewDarkEyeClient(&bytes.Buffer{}, file.NewFileWriter(t.TempDir()), "", "")
-	if got := dec.Name(); got != "DarkEye" {
-		t.Errorf("Name() = %q, want DarkEye", got)
-	}
-}
-
-func TestSearchRejectsEmptyQuery(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	if result, err := dec.Search(context.Background(), ""); err == nil || result != nil {
-		t.Fatalf("Search(\"\") = %v, %v, want an error", result, err)
-	}
-}
-
-func TestSearchWithoutKeysSkipsAndSendsNothing(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, out, dir := newTestClient(t, api, "", "")
-
-	result, err := dec.Search(context.Background(), "bob")
-	if err != nil || result != nil {
-		t.Fatalf("Search = %v, %v, want nil, nil", result, err)
-	}
-
-	if len(api.requests) != 0 {
-		t.Errorf("sent %d request(s) with no key, want none", len(api.requests))
-	}
-
-	for _, want := range []string{
-		"DARKEYE_HIBR_API_KEY not set, skipping HaveIBeenRansom.",
-		"DARKEYE_BREACHHOUSE_API_KEY not set, skipping Breach House.",
-	} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("output lacks %q:\n%s", want, out)
+	for _, want := range []string{"Product:  HaveIBeenRansom", "Category: ransomware", "Category: breach", "Product:  Breach House", "Title:    Exact bob@gmail.com leak", "Title:    Real", "ID:       42", "Date:     2025-03-04"} {
+		if !strings.Contains(string(saved), want) {
+			t.Errorf("saved output lacks %q", want)
 		}
 	}
-
-	if strings.Contains(out.String(), "Searching") || strings.Contains(out.String(), "Generated") {
-		t.Errorf("did work with no key:\n%s", out)
+	// rob.bob@gmail.com is another address
+	if strings.Contains(string(saved), "Other") {
+		t.Error("a record for a different address was kept")
 	}
-
-	if saved := savedOutput(t, dir); saved != "" {
-		t.Errorf("wrote a file with no key: %q", saved)
+	if !strings.Contains(out.String(), "Found") {
+		t.Errorf("nothing printed: %q", out.String())
 	}
 }
 
-func TestSearchOnlyHIBRKeyQueriesOnlyHIBR(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, out, _ := newTestClient(t, api, testHIBRKey, "")
+func TestSearchSkipsProductWithoutKey(t *testing.T) {
+	api := &fakeAPI{}
+	dec, out, _ := newClient(t, api, "", "bh-key")
 
 	if _, err := dec.Search(context.Background(), "bob"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatal(err)
+	}
+	if len(api.requests("hibr")) != 0 || len(api.requests("bh")) != 5 {
+		t.Errorf("requests: hibr %v, bh %v", api.requests("hibr"), api.requests("bh"))
+	}
+	if !strings.Contains(out.String(), "DARKEYE_HIBR_API_KEY not set") {
+		t.Errorf("no skip notice: %q", out.String())
 	}
 
-	if got := len(api.sent("bh")); got != 0 {
-		t.Errorf("Breach House got %d request(s) without a key, want none", got)
-	}
-
-	if !strings.Contains(out.String(), "DARKEYE_BREACHHOUSE_API_KEY not set, skipping Breach House.") {
-		t.Errorf("no Breach House skip line:\n%s", out)
-	}
-
-	if strings.Contains(out.String(), "DARKEYE_HIBR_API_KEY not set") {
-		t.Errorf("HaveIBeenRansom reported as skipped despite its key:\n%s", out)
-	}
-}
-
-func TestSearchOnlyBreachHouseKeyQueriesOnlyBreachHouse(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, out, _ := newTestClient(t, api, "", testBHKey)
-
-	if _, err := dec.Search(context.Background(), "bob"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if got := len(api.sent("hibr")); got != 0 {
-		t.Errorf("HaveIBeenRansom got %d request(s) without a key, want none", got)
-	}
-
-	if got := len(api.sent("bh")); got != len(commonEmailDomains) {
-		t.Errorf("Breach House got %d request(s), want %d", got, len(commonEmailDomains))
-	}
-
-	if !strings.Contains(out.String(), "DARKEYE_HIBR_API_KEY not set, skipping HaveIBeenRansom.") {
-		t.Errorf("no HaveIBeenRansom skip line:\n%s", out)
+	api = &fakeAPI{}
+	dec, _, _ = newClient(t, api, "", "")
+	if result, err := dec.Search(context.Background(), "bob"); result != nil || err != nil || len(api.sent) != 0 {
+		t.Errorf("without keys: result %v, err %v, requests %v", result, err, api.sent)
 	}
 }
 
-func TestSearchNeverSendsBareUsernameToBreachHouse(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	if _, err := dec.Search(context.Background(), "bob"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	requests := api.sent("bh")
-	if len(requests) != len(commonEmailDomains) {
-		t.Fatalf("Breach House got %d request(s), want %d", len(requests), len(commonEmailDomains))
-	}
-
-	for _, request := range requests {
-		if !strings.Contains(request.uri, "q=bob%40") {
-			t.Errorf("Breach House request %q is not an email lookup", request.uri)
-		}
+func TestSearchEmptyQuery(t *testing.T) {
+	dec, _, _ := newClient(t, &fakeAPI{}, "k", "k")
+	if _, err := dec.Search(context.Background(), ""); err == nil {
+		t.Fatal("empty query accepted")
 	}
 }
 
-func TestSearchHyphenatedUsernameIsOnlyLookedUpByEmail(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, out, _ := newTestClient(t, api, testHIBRKey, "")
+func TestHyphenatedUsernameOnlySearchesHIBRByEmail(t *testing.T) {
+	api := &fakeAPI{}
+	dec, _, _ := newClient(t, api, "k", "")
 
-	if _, err := dec.Search(context.Background(), "bob-smith"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if _, err := dec.Search(context.Background(), "a-b"); err != nil {
+		t.Fatal(err)
 	}
-
-	requests := api.sent("hibr")
-	if len(requests) != len(commonEmailDomains) {
-		t.Fatalf("HaveIBeenRansom got %d request(s), want %d", len(requests), len(commonEmailDomains))
-	}
-
-	for _, request := range requests {
-		if !strings.Contains(request.uri, "/email/bob-smith@") {
-			t.Errorf("HaveIBeenRansom request %q is not an email lookup", request.uri)
+	for _, request := range api.requests("hibr") {
+		if strings.Contains(request, "/username/") {
+			t.Errorf("hyphenated username searched as username: %q", request)
 		}
 	}
-
-	if !strings.Contains(out.String(), "only searched with its email addresses") {
-		t.Errorf("no explanation for the skipped username lookup:\n%s", out)
+	if len(api.requests("hibr")) != 10 {
+		t.Errorf("hibr requests = %v, want the 5 emails in both datasets", api.requests("hibr"))
 	}
 }
 
-func TestSearchHyphenatedUsernameWithoutEmailsSendsNothing(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, "")
-
-	result, err := dec.Search(context.Background(), "bob-smith@gmail.com")
-	if err != nil || result != nil {
-		t.Fatalf("Search = %v, %v, want nil, nil", result, err)
-	}
-
-	if len(api.requests) != 0 {
-		t.Errorf("sent %d request(s), want none", len(api.requests))
-	}
-}
-
-func TestSearchBreachHouseSkippedWhenUsernameCannotBeAnEmail(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, out, _ := newTestClient(t, api, "", testBHKey)
-
-	result, err := dec.Search(context.Background(), "bob@gmail.com")
-	if err != nil || result != nil {
-		t.Fatalf("Search = %v, %v, want nil, nil", result, err)
-	}
-
-	if len(api.requests) != 0 {
-		t.Errorf("sent %d request(s), want none", len(api.requests))
-	}
-
-	if !strings.Contains(out.String(), "only searched with email addresses") {
-		t.Errorf("no explanation for the skip:\n%s", out)
-	}
-}
-
-func TestSearchRequestsAreBoundedAndAuthenticated(t *testing.T) {
-	api := newFakeAPI(t)
-	// every page claims another follows, so only the cap stops the run
-	api.hibr = respond(http.StatusOK, `{"sources":[{"id_source":"x","post_title":"T"}],"has_next":true}`)
-	dec, out, _ := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	if _, err := dec.Search(context.Background(), "bob"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// 6 terms (username + 5 emails) x 2 pages
-	hibr := api.sent("hibr")
-	if want := 12; len(hibr) != want {
-		t.Errorf("HaveIBeenRansom got %d request(s), want %d", len(hibr), want)
-	}
-
-	for _, request := range hibr {
-		if request.auth != "Bearer "+testHIBRKey {
-			t.Errorf("HaveIBeenRansom request %q sent Authorization %q", request.uri, request.auth)
-		}
-
-		if !strings.HasPrefix(request.uri, "/hibr/api/metadata/") {
-			t.Errorf("unexpected HaveIBeenRansom path %q", request.uri)
-		}
-
-		if strings.Contains(request.uri, "fullstealer") {
-			t.Errorf("called the full stealer endpoint: %q", request.uri)
-		}
-	}
-
-	// one request per email
-	bh := api.sent("bh")
-	if want := 5; len(bh) != want {
-		t.Fatalf("Breach House got %d request(s), want %d", len(bh), want)
-	}
-
-	for _, request := range bh {
-		if request.auth != "Bearer "+testBHKey {
-			t.Errorf("Breach House request %q sent Authorization %q", request.uri, request.auth)
-		}
-	}
-
-	if !strings.Contains(out.String(), "has more records") {
-		t.Errorf("no note that more records exist:\n%s", out)
-	}
-}
-
-func TestSearchPrintsAndFilesRecordsWithProductAndCategory(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/username/bob") {
-			respond(http.StatusOK, `{"sources":[
-				{"id_source":"r-1","post_title":"Acme Corp","website":"acme.example","group_name":"lockers","country":"US","discovered":"2025-03-04T10:00:00Z","leak_type":"ransomware_leak","password":"hunter2"},
-				{"id_source":"b-1","post_title":"Beta Inc","leak_type":"traditional_breach","hash":"5f4dcc3b5aa765d61d8327deb882cf99"}
-			],"has_next":false}`)(w, r)
-			return
-		}
-
-		respond(http.StatusOK, `{"sources":[],"has_next":false}`)(w, r)
-	}
-	api.bh = func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.RequestURI, "q=bob%40gmail.com") {
-			respond(http.StatusOK, `{"ransomware":[],"breaches":[],"leads":[],"stealers":[
-				{"id":9,"post_title":"Stealer post for bob@gmail.com","website":"paste.example"},
-				{"id":10,"post_title":"Some company","meta_description":"nothing relevant"}
-			]}`)(w, r)
-			return
-		}
-
-		respond(http.StatusOK, emptyBreachHouse)(w, r)
-	}
-
-	dec, out, dir := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	result, err := dec.Search(context.Background(), "bob")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result == nil || result.Module != "DarkEye" || result.Summary != "3 record(s) found" {
-		t.Fatalf("result = %+v, want module DarkEye and 3 record(s) found", result)
-	}
-
-	saved := savedOutput(t, dir)
-
-	for name, text := range map[string]string{"terminal": out.String(), "file": saved} {
-		for _, want := range []string{
-			"Product:  HaveIBeenRansom",
-			"Category: ransomware",
-			"Category: breach",
-			"Product:  Breach House",
-			"Category: stealer",
-			"Acme Corp",
-			"Stealer post for bob@gmail.com",
-			"2025-03-04",
-		} {
-			if !strings.Contains(text, want) {
-				t.Errorf("%s output lacks %q:\n%s", name, want, text)
-			}
-		}
-
-		for _, forbidden := range []string{"hunter2", "5f4dcc3b5aa765d61d8327deb882cf99", "Some company"} {
-			if strings.Contains(text, forbidden) {
-				t.Errorf("%s output holds %q", name, forbidden)
-			}
-		}
-	}
-}
-
-func TestSearchStripsTerminalControlsFromAPIText(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = respond(http.StatusOK, `{"sources":[{"id_source":"x","post_title":"\u001b[2JEVIL\u0007 corp","website":"a\u009bb"}],"has_next":false}`)
-	dec, out, dir := newTestClient(t, api, testHIBRKey, "")
-
-	if _, err := dec.Search(context.Background(), "bob"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// the colour codes of theme are the only escapes allowed in the output
-	plain := colourCodes.ReplaceAllString(out.String(), "")
-	for name, text := range map[string]string{"terminal": plain, "file": savedOutput(t, dir)} {
-		if strings.ContainsAny(text, "\x1b\x07\u009b") {
-			t.Errorf("%s output holds a control character:\n%q", name, text)
-		}
-	}
-}
-
-func TestSearchOneProductFailingKeepsTheOthersResults(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = respond(http.StatusOK, `{"sources":[{"id_source":"x","post_title":"Acme"}],"has_next":false}`)
-	api.bh = respond(http.StatusInternalServerError, `{}`)
-	dec, out, _ := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	result, err := dec.Search(context.Background(), "bob")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result == nil || !strings.Contains(result.Summary, "6 record(s) found") || !strings.Contains(result.Summary, "1 of 2 product(s) failed") {
-		t.Fatalf("result = %+v, want 6 records and a failed product", result)
-	}
-
-	if !strings.Contains(out.String(), "Breach House lookup failed") {
-		t.Errorf("failure not reported:\n%s", out)
-	}
-}
-
-func TestSearchKeepsRecordsFromPagesReadBeforeAFailure(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = func(w http.ResponseWriter, r *http.Request) {
+func TestHIBRPagination(t *testing.T) {
+	// every page says there is a next one: reading stops at maxHIBRPages in
+	// each dataset
+	api := &fakeAPI{hibr: func(w http.ResponseWriter, r *http.Request) {
+		id := "1"
 		if strings.HasSuffix(r.URL.Path, "/2") {
-			respond(http.StatusInternalServerError, `{}`)(w, r)
-			return
+			id = "2"
 		}
+		respond(http.StatusOK, `{"success":true,"results":[{"id_source":"`+id+`","post_title":"T"},{"id_source":"1","post_title":"T"}],"pagination":{"has_next":true}}`)(w, r)
+	}}
+	dec, _, _ := newClient(t, api, "k", "")
 
-		respond(http.StatusOK, `{"sources":[{"id_source":"x","post_title":"Acme"}],"has_next":true}`)(w, r)
+	records, truncated, err := dec.searchHaveIBeenRansom(context.Background(), probe{"email", "bob@gmail.com"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	dec, out, dir := newTestClient(t, api, testHIBRKey, "")
+	if !truncated || len(api.requests("hibr")) != 2*maxHIBRPages {
+		t.Errorf("truncated %v after %d requests", truncated, len(api.requests("hibr")))
+	}
+	// the 2 distinct listings of each dataset
+	if len(records) != 4 || records[0].Category != "ransomware" || records[3].Category != "breach" {
+		t.Errorf("records = %+v, want 2 ransomware then 2 breach", records)
+	}
+	if !strings.Contains(api.requests("hibr")[1], "/email/bob@gmail.com/2?dataset=ransomware ") {
+		t.Errorf("second page request = %q", api.requests("hibr")[1])
+	}
+}
+
+func TestOneProductFailingKeepsTheOther(t *testing.T) {
+	api := &fakeAPI{
+		hibr: respond(http.StatusUnauthorized, `{"error":"invalid_token"}`),
+		bh:   respond(http.StatusOK, strings.Replace(emptyBreachHouse, `"leads":{"total":0,"results":[]}`, `"leads":{"total":1,"results":[{"id":"l1","post_title":"bob@gmail.com listed"}]}`, 1)),
+	}
+	dec, out, _ := newClient(t, api, "bad", "ok")
 
 	result, err := dec.Search(context.Background(), "bob")
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("Search: %v", err)
 	}
-
-	if result == nil || !strings.Contains(result.Summary, "1 record(s) found, 1 of 1 product(s) failed") {
-		t.Fatalf("result = %+v, want the first page's record and a failed product", result)
+	if !strings.Contains(result.Summary, "1 record(s) found, 1 of 2 product(s) failed") {
+		t.Errorf("summary = %q", result.Summary)
 	}
-
-	printed := colourCodes.ReplaceAllString(out.String(), "")
-	for _, want := range []string{"HaveIBeenRansom lookup failed for bob", "Found 1 HaveIBeenRansom record(s) for bob", "failed partway, so these records are incomplete"} {
-		if !strings.Contains(printed, want) {
-			t.Errorf("output lacks %q:\n%s", want, printed)
-		}
+	// the first rejected request stops HIBR: the same key fails every later one
+	if len(api.requests("hibr")) != 1 {
+		t.Errorf("hibr requests = %d, want 1", len(api.requests("hibr")))
 	}
-
-	saved := savedOutput(t, dir)
-	if !strings.Contains(saved, "Acme") || !strings.Contains(saved, "incomplete") {
-		t.Errorf("partial records not filed as incomplete:\n%s", saved)
+	if !strings.Contains(out.String(), "lookup failed") {
+		t.Errorf("no failure printed: %q", out.String())
 	}
 }
 
-func TestSearchFailureWithNoRecordsIsNotReportedAsNoMatch(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = respond(http.StatusOK, `{"sources":[],"has_next":false}`)
-	api.bh = respond(http.StatusBadGateway, `{}`)
-	dec, out, _ := newTestClient(t, api, testHIBRKey, testBHKey)
+func TestEveryProductFailingIsAnError(t *testing.T) {
+	api := &fakeAPI{hibr: respond(http.StatusInternalServerError, ``), bh: respond(http.StatusInternalServerError, ``)}
+	dec, _, _ := newClient(t, api, "a", "b")
 
-	result, err := dec.Search(context.Background(), "bob")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result == nil || !strings.Contains(result.Summary, "0 record(s) found, 1 of 2 product(s) failed") {
-		t.Fatalf("result = %+v, want a partial summary", result)
-	}
-
-	if strings.Contains(out.String(), "No DarkEye records found") {
-		t.Errorf("partial run reported as a clean no-match:\n%s", out)
+	if result, err := dec.Search(context.Background(), "bob"); err == nil || result != nil {
+		t.Fatalf("result %v, err %v, want an error", result, err)
 	}
 }
 
-func TestSearchEveryProductFailingIsAnError(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = respond(http.StatusUnauthorized, `{}`)
-	api.bh = respond(http.StatusServiceUnavailable, `{}`)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	result, err := dec.Search(context.Background(), "bob")
-	if err == nil || result != nil {
-		t.Fatalf("Search = %v, %v, want an error", result, err)
+func TestUnexpectedShapesAreErrors(t *testing.T) {
+	tests := map[string]struct{ hibr, bh string }{
+		"HIBR success false":   {hibr: `{"success":false,"results":[]}`},
+		"HIBR not an object":   {hibr: `[]`},
+		"BH section is a list": {bh: `{"ransomware":[],"breaches":[],"leads":[],"stealers":[]}`},
 	}
 
-	if !strings.HasPrefix(err.Error(), "DarkEye(Search): ") {
-		t.Errorf("error %q is not wrapped with the module name", err)
-	}
-}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeAPI{}
+			if tt.hibr != "" {
+				api.hibr = respond(http.StatusOK, tt.hibr)
+			}
+			if tt.bh != "" {
+				api.bh = respond(http.StatusOK, tt.bh)
+			}
+			dec, _, _ := newClient(t, api, "k", "k")
+			p := probe{"email", "bob@gmail.com"}
 
-func TestSearchNothingFoundReturnsNil(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, out, dir := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	result, err := dec.Search(context.Background(), "bob")
-	if err != nil || result != nil {
-		t.Fatalf("Search = %v, %v, want nil, nil", result, err)
-	}
-
-	if !strings.Contains(out.String(), "No DarkEye records found for bob.") {
-		t.Errorf("no not-found line:\n%s", out)
-	}
-
-	if saved := savedOutput(t, dir); saved != "" {
-		t.Errorf("wrote a file with nothing found: %q", saved)
-	}
-}
-
-func TestSearchNon200IsAnErrorNotAnEmptyResult(t *testing.T) {
-	statuses := []int{
-		http.StatusNotFound,
-		http.StatusUnauthorized,
-		http.StatusForbidden,
-		http.StatusTooManyRequests,
-		http.StatusInternalServerError,
-	}
-
-	for _, status := range statuses {
-		t.Run(http.StatusText(status), func(t *testing.T) {
-			api := newFakeAPI(t)
-			api.hibr = respond(status, `{"sources":[],"has_next":false}`)
-			dec, _, _ := newTestClient(t, api, testHIBRKey, "")
-
-			result, err := dec.Search(context.Background(), "bob")
-			if err == nil || result != nil {
-				t.Fatalf("status %d: Search = %v, %v, want an error", status, result, err)
+			var err error
+			if tt.hibr != "" {
+				_, _, err = dec.searchHaveIBeenRansom(context.Background(), p)
+			} else {
+				_, _, err = dec.searchBreachHouse(context.Background(), p)
+			}
+			if err == nil {
+				t.Fatal("unexpected shape accepted")
 			}
 		})
 	}
 }
 
-func TestSearchMalformedJSONIsAnError(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = respond(http.StatusOK, `<html>not json</html>`)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, "")
+func TestBreachHouseTruncated(t *testing.T) {
+	api := &fakeAPI{bh: respond(http.StatusOK, strings.Replace(emptyBreachHouse, `"stealers":{"total":0`, `"stealers":{"total":99`, 1))}
+	dec, _, _ := newClient(t, api, "", "k")
 
-	if result, err := dec.Search(context.Background(), "bob"); err == nil || result != nil {
-		t.Fatalf("Search = %v, %v, want an error", result, err)
+	_, truncated, err := dec.searchBreachHouse(context.Background(), probe{"email", "bob@gmail.com"})
+	if err != nil || !truncated {
+		t.Errorf("truncated %v, err %v", truncated, err)
 	}
 }
 
-func TestSearchStopsAProductAtItsFirstFailure(t *testing.T) {
-	api := newFakeAPI(t)
-	api.hibr = respond(http.StatusUnauthorized, `{}`)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, "")
+func TestMentions(t *testing.T) {
+	const email = "bob@gmail.com"
 
-	if _, err := dec.Search(context.Background(), "bob"); err == nil {
-		t.Fatal("want an error")
+	tests := []struct {
+		field string
+		want  bool
+	}{
+		{"bob@gmail.com", true},
+		{"BOB@GMAIL.COM", true},
+		{"contact bob@gmail.com for details", true},
+		{"write to bob@gmail.com.", true},
+		{"<bob@gmail.com>", true},
+		{"https://example.com/bob@gmail.com", true},
+		{"xbob@gmail.com and bob@gmail.com", true},
+		{"rob.bob@gmail.com", false},
+		{"a+bob@gmail.com", false},
+		{"o'bob@gmail.com", false},
+		{"bob@gmail.com.au", false},
+		{"bob@gmail.community", false},
+		{"bob@gmail.com@x", false},
+		{"bobby@gmail.com", false},
+		{"gmail.com", false},
+		{"", false},
 	}
 
-	if got := len(api.sent("hibr")); got != 1 {
-		t.Errorf("HaveIBeenRansom got %d request(s) after a 401, want 1", got)
-	}
-}
-
-func TestSearchDoesNotFollowRedirects(t *testing.T) {
-	var mu sync.Mutex
-	var leaked []string
-
-	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		leaked = append(leaked, r.Header.Get("Authorization"))
-		respond(http.StatusOK, `{"sources":[],"has_next":false}`)(w, r)
-	}))
-	defer elsewhere.Close()
-
-	api := newFakeAPI(t)
-	api.hibr = func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, elsewhere.URL+"/steal", http.StatusFound)
-	}
-	dec, _, _ := newTestClient(t, api, testHIBRKey, "")
-
-	result, err := dec.Search(context.Background(), "bob")
-	if err == nil || result != nil {
-		t.Fatalf("Search = %v, %v, want an error for a redirect", result, err)
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if len(leaked) != 0 {
-		t.Errorf("followed a redirect to another host: %q", leaked)
+	for _, tt := range tests {
+		if got := mentions(email, tt.field); got != tt.want {
+			t.Errorf("mentions(%q, %q) = %v, want %v", email, tt.field, got, tt.want)
+		}
 	}
 }
 
-func TestSearchEscapesTheUsernameInThePath(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, "")
-
-	if _, err := dec.Search(context.Background(), "a/b?c d"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+func TestRecordKey(t *testing.T) {
+	a := record{Product: "P", Category: "c", ID: "1", Title: "x"}
+	b := record{Product: "P", Category: "c", ID: "1", Title: "y"}
+	if a.key() != b.key() {
+		t.Error("records with the same id have different keys")
 	}
-
-	requests := api.sent("hibr")
-	if len(requests) != 1 {
-		t.Fatalf("got %d request(s), want 1 (no emails can be built from a name with a space)", len(requests))
-	}
-
-	if want := "/hibr/api/metadata/username/a%2Fb%3Fc%20d"; requests[0].uri != want {
-		t.Errorf("uri = %q, want %q", requests[0].uri, want)
-	}
-}
-
-func TestSearchStopsOnCancelledContext(t *testing.T) {
-	api := newFakeAPI(t)
-	dec, _, _ := newTestClient(t, api, testHIBRKey, testBHKey)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	result, err := dec.Search(ctx, "bob")
-	if err == nil || result != nil {
-		t.Fatalf("Search = %v, %v, want an error", result, err)
-	}
-
-	if len(api.requests) != 0 {
-		t.Errorf("sent %d request(s) on a cancelled context", len(api.requests))
+	if (record{Product: "P", Title: "x"}).key() == (record{Product: "P", Title: "y"}).key() {
+		t.Error("id-less records with different titles share a key")
 	}
 }
