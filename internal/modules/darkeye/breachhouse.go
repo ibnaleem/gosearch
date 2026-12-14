@@ -67,8 +67,6 @@ func (dec *darkEyeClient) searchBreachHouse(ctx context.Context, p probe) ([]rec
 		truncated bool
 	)
 
-	seen := make(map[string]bool)
-
 	for _, s := range sections {
 		// more results matched than were returned, so a hit could be missing
 		truncated = truncated || s.section.Total > len(s.section.Results)
@@ -78,7 +76,7 @@ func (dec *darkEyeClient) searchBreachHouse(ctx context.Context, p probe) ([]rec
 				continue
 			}
 
-			records = add(records, seen, record{
+			records = append(records, record{
 				Product:  "Breach House",
 				Category: s.category,
 				ID:       strings.Trim(string(item.ID), `"`),

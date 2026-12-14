@@ -64,16 +64,6 @@ func (r record) key() string {
 	return strings.Join([]string{r.Product, r.Category, r.Title, r.Website, r.Date}, "\x00")
 }
 
-// add appends rec to records unless the same listing is already there.
-func add(records []record, seen map[string]bool, rec record) []record {
-	if seen[rec.key()] {
-		return records
-	}
-	seen[rec.key()] = true
-
-	return append(records, rec)
-}
-
 func NewDarkEyeClient(out io.Writer, fileWriter *file.FileWriter, hibrKey, breachHouseKey string) modules.Module {
 	return &darkEyeClient{
 		fileWriter:     fileWriter,
@@ -118,12 +108,6 @@ func (dec *darkEyeClient) Search(ctx context.Context, query string) (*modules.Re
 
 	emails := modules.CommonEmails(query)
 
-	fmt.Fprintln(dec.out, config.SEPERATOR)
-	theme.Cyan("[*] Generated common email addresses for ", query, ":").Fprintln(dec.out)
-	for _, email := range emails {
-		theme.Greenf(":: %s", email).Fprintln(dec.out)
-	}
-
 	var (
 		total    int
 		failures []string
@@ -165,11 +149,13 @@ func emailProbes(_ string, emails []string) []probe {
 }
 
 // run looks every probe up in one product and files the output under fileKey,
-// so every term in a run lands in one report file. It stops at the first
-// failure, because a rejected key or a rate limit fails every request after
-// it too. Records read before a failure are still printed and filed.
+// so every term in a run lands in one report file. A listing found by more
+// than one term is printed and counted once. It stops at the first failure,
+// because a rejected key or a rate limit fails every request after it too.
+// Records read before a failure are still printed and filed.
 func (dec *darkEyeClient) run(ctx context.Context, p product, fileKey string, probes []probe) (int, error) {
 	total := 0
+	seen := make(map[string]bool)
 
 	for _, pr := range probes {
 		if err := ctx.Err(); err != nil {
@@ -179,10 +165,22 @@ func (dec *darkEyeClient) run(ctx context.Context, p product, fileKey string, pr
 		theme.Cyan("[*] Searching ", pr.term, " on ", p.name, " for any records...").Fprintln(dec.out)
 
 		records, truncated, err := p.search(ctx, pr)
-		if len(records) > 0 {
-			total += len(records)
-			dec.report(p.name, fileKey, pr.term, records)
-		} else if err == nil {
+
+		var fresh []record
+		for _, rec := range records {
+			if !seen[rec.key()] {
+				seen[rec.key()] = true
+				fresh = append(fresh, rec)
+			}
+		}
+
+		switch {
+		case len(fresh) > 0:
+			total += len(fresh)
+			dec.report(p.name, fileKey, pr.term, fresh)
+		case len(records) > 0:
+			theme.Yellowf("[*] The %s records for %s are already listed above.", p.name, pr.term).Fprintln(dec.out)
+		case err == nil:
 			theme.Redf("[-] No %s records found for %s.", p.name, pr.term).Fprintln(dec.out)
 		}
 

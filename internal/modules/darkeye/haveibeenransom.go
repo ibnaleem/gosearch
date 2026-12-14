@@ -61,12 +61,9 @@ func (dec *darkEyeClient) searchHaveIBeenRansom(ctx context.Context, p probe) ([
 		truncated bool
 	)
 
-	seen := make(map[string]bool)
-
 	for _, dataset := range hibrDatasets {
-		more, err := dec.searchHIBRDataset(ctx, p, dataset, func(rec record) {
-			records = add(records, seen, rec)
-		})
+		found, more, err := dec.searchHIBRDataset(ctx, p, dataset)
+		records = append(records, found...)
 		truncated = truncated || more
 		if err != nil {
 			return records, truncated, err
@@ -76,25 +73,28 @@ func (dec *darkEyeClient) searchHaveIBeenRansom(ctx context.Context, p probe) ([
 	return records, truncated, nil
 }
 
-// searchHIBRDataset reads up to maxHIBRPages pages of one dataset and passes
-// each listing to keep. It reports whether more pages exist than were read.
-func (dec *darkEyeClient) searchHIBRDataset(ctx context.Context, p probe, dataset string, keep func(record)) (bool, error) {
+// searchHIBRDataset reads up to maxHIBRPages pages of one dataset. It returns
+// the listings read before any failure and whether more pages exist than were
+// read.
+func (dec *darkEyeClient) searchHIBRDataset(ctx context.Context, p probe, dataset string) ([]record, bool, error) {
 	base := dec.hibrURL + "/" + p.field + "/" + url.PathEscape(p.term)
+
+	var records []record
 
 	for page := 1; page <= maxHIBRPages; page++ {
 		endpoint := fmt.Sprintf("%s/%d?dataset=%s", base, page, dataset)
 
 		response, err := modules.FetchJSON[hibrResponse](ctx, dec.httpClient, endpoint, bearer(dec.hibrKey))
 		if err != nil {
-			return false, fmt.Errorf("%s(searchHaveIBeenRansom): %w", dec.Name(), err)
+			return records, false, fmt.Errorf("%s(searchHaveIBeenRansom): %w", dec.Name(), err)
 		}
 
 		if !response.Success {
-			return false, fmt.Errorf("%s(searchHaveIBeenRansom): response is not a success", dec.Name())
+			return records, false, fmt.Errorf("%s(searchHaveIBeenRansom): response is not a success", dec.Name())
 		}
 
 		for _, item := range response.Results {
-			keep(record{
+			records = append(records, record{
 				Product:  "HaveIBeenRansom",
 				Category: dataset,
 				ID:       item.IDSource,
@@ -107,9 +107,9 @@ func (dec *darkEyeClient) searchHIBRDataset(ctx context.Context, p probe, datase
 		}
 
 		if !response.Pagination.HasNext {
-			return false, nil
+			return records, false, nil
 		}
 	}
 
-	return true, nil
+	return records, true, nil
 }

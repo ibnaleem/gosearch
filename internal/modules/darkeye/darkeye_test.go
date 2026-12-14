@@ -209,12 +209,37 @@ func TestHIBRPagination(t *testing.T) {
 	if !truncated || len(api.requests("hibr")) != 2*maxHIBRPages {
 		t.Errorf("truncated %v after %d requests", truncated, len(api.requests("hibr")))
 	}
-	// the 2 distinct listings of each dataset
-	if len(records) != 4 || records[0].Category != "ransomware" || records[3].Category != "breach" {
-		t.Errorf("records = %+v, want 2 ransomware then 2 breach", records)
+	// everything read, 2 listings per page; run drops the repeats
+	if len(records) != 4*maxHIBRPages || records[0].Category != "ransomware" || records[len(records)-1].Category != "breach" {
+		t.Errorf("records = %+v, want the ransomware pages then the breach pages", records)
 	}
 	if !strings.Contains(api.requests("hibr")[1], "/email/bob@gmail.com/2?dataset=ransomware ") {
 		t.Errorf("second page request = %q", api.requests("hibr")[1])
+	}
+}
+
+func TestListingFoundByManyTermsCountsOnce(t *testing.T) {
+	// the same listing comes back for the username and every email
+	api := &fakeAPI{hibr: respond(http.StatusOK, `{"success":true,"results":[{"id_source":"7","post_title":"Acme"}],"pagination":{"has_next":false}}`)}
+	dec, out, _ := newClient(t, api, "k", "")
+
+	result, err := dec.Search(context.Background(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// one per dataset, as the category differs
+	if result == nil || result.Summary != "2 record(s) found" {
+		t.Fatalf("result = %+v", result)
+	}
+	if n := strings.Count(out.String(), "[+] Found"); n != 1 {
+		t.Errorf("records printed %d times, want once:\n%s", n, out.String())
+	}
+	if !strings.Contains(out.String(), "already listed above") {
+		t.Errorf("repeat not noted: %q", out.String())
+	}
+	// leakcheck prints the generated emails already
+	if strings.Contains(out.String(), "Generated common email addresses") {
+		t.Error("generated emails printed")
 	}
 }
 
