@@ -79,18 +79,22 @@ func (fw *FileWriter) fileName(username string) string {
 		if owner == username {
 			return name
 		}
-		name = fmt.Sprintf("%s_%d", base, n)
+		suffix := fmt.Sprintf("_%d", n)
+		name = truncate(base, maxUsernameFilenameBytes-len(suffix)) + suffix
 	}
 }
 
 func safeUsername(username string) string {
-	sanitized := fileNameReplacer.Replace(username)
-	for len(sanitized) > maxUsernameFilenameBytes {
-		_, size := utf8.DecodeLastRuneInString(sanitized)
-		sanitized = sanitized[:len(sanitized)-size]
-	}
+	return truncate(fileNameReplacer.Replace(username), maxUsernameFilenameBytes)
+}
 
-	return sanitized
+// truncate cuts s to at most n bytes without splitting a UTF-8 rune
+func truncate(s string, n int) string {
+	for len(s) > n {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
 }
 
 // open creates the file exclusively on first use, so a pre-planted file or

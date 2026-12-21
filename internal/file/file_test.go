@@ -209,3 +209,27 @@ func TestCollidingNamesGetStableNumericSuffixes(t *testing.T) {
 		}
 	}
 }
+
+func TestSuffixedNamesStayWithinTheUsernameBound(t *testing.T) {
+	fw := NewFileWriter(t.TempDir())
+	long := strings.Repeat("x", maxUsernameFilenameBytes)
+	for _, username := range []string{long + "a", long + "b"} {
+		if err := fw.Write(username, username); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	files, err := filepath.Glob(filepath.Join(fw.outputPath, "*.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("want 2 files, got %v", files)
+	}
+	stamp := "_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
+	for _, path := range files {
+		if prefix := strings.TrimSuffix(filepath.Base(path), stamp); len(prefix) > maxUsernameFilenameBytes {
+			t.Errorf("username portion %q is %d bytes, want at most %d", prefix, len(prefix), maxUsernameFilenameBytes)
+		}
+	}
+}
