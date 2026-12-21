@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,7 +62,7 @@ func panicking(name string, value any) func(io.Writer) modules.Module {
 func TestRunModulesRunsConcurrentlyAndKeepsOrder(t *testing.T) {
 	var out bytes.Buffer
 	start := time.Now()
-	results := runModules(context.Background(), &out, "john", []func(io.Writer) modules.Module{
+	summary := runModules(context.Background(), &out, "john", []func(io.Writer) modules.Module{
 		fake("slow", 400*time.Millisecond, nil),
 		fake("broken", 300*time.Millisecond, errors.New("boom")),
 		fake("fast", 200*time.Millisecond, nil),
@@ -69,8 +72,8 @@ func TestRunModulesRunsConcurrentlyAndKeepsOrder(t *testing.T) {
 	if elapsed > 700*time.Millisecond {
 		t.Fatalf("took %v; modules must run at the same time, not one after another", elapsed)
 	}
-	if len(results) != 2 || results[0].Module != "slow" || results[1].Module != "fast" {
-		t.Fatalf("results = %+v, want slow then fast", results)
+	if len(summary.results) != 2 || summary.results[0].Module != "slow" || summary.results[1].Module != "fast" {
+		t.Fatalf("results = %+v, want slow then fast", summary.results)
 	}
 
 	got := out.String()
@@ -82,13 +85,13 @@ func TestRunModulesRunsConcurrentlyAndKeepsOrder(t *testing.T) {
 
 func TestRunModulesRecoversModulePanics(t *testing.T) {
 	var out bytes.Buffer
-	results := runModules(context.Background(), &out, "john", []func(io.Writer) modules.Module{
+	summary := runModules(context.Background(), &out, "john", []func(io.Writer) modules.Module{
 		panicking("broken", "boom"),
 		fake("healthy", 0, nil),
 	})
 
-	if len(results) != 1 || results[0].Module != "healthy" {
-		t.Fatalf("results = %+v, want only healthy", results)
+	if len(summary.results) != 1 || summary.results[0].Module != "healthy" {
+		t.Fatalf("results = %+v, want only healthy", summary.results)
 	}
 	if !strings.Contains(out.String(), "broken(Search): panic: boom") {
 		t.Fatalf("output %q does not report the panic", out.String())
@@ -107,7 +110,7 @@ func TestRunModulesStopsAtDeadlineAndKeepsFinishedResults(t *testing.T) {
 
 	var out bytes.Buffer
 	start := time.Now()
-	results := runModules(ctx, &out, "john", []func(io.Writer) modules.Module{
+	summary := runModules(ctx, &out, "john", []func(io.Writer) modules.Module{
 		blocking("slow"),
 		fake("fast", 0, nil),
 	})
@@ -116,10 +119,209 @@ func TestRunModulesStopsAtDeadlineAndKeepsFinishedResults(t *testing.T) {
 	if elapsed > time.Second {
 		t.Fatalf("took %v; the slow module must stop at the deadline", elapsed)
 	}
-	if len(results) != 1 || results[0].Module != "fast" {
-		t.Fatalf("results = %+v, want only fast", results)
+	if len(summary.results) != 1 || summary.results[0].Module != "fast" {
+		t.Fatalf("results = %+v, want only fast", summary.results)
 	}
 	if !strings.Contains(out.String(), "[x] context deadline exceeded") {
 		t.Fatalf("output %q does not report the deadline", out.String())
+	}
+}
+
+func TestParseOptionsSourceJobsAndValidation(t *testing.T) {
+	valid := []struct {
+		name string
+		args []string
+		want cliOptions
+	}{
+		{name: "short username and default jobs", args: []string{"-u", "  alice  "}, want: cliOptions{username: "alice", jobs: 1, outputPath: "."}},
+		{name: "long file and jobs", args: []string{"--file", "users.txt", "--jobs", "3"}, want: cliOptions{filePath: "users.txt", jobs: 3, outputPath: "."}},
+		{name: "short file and jobs", args: []string{"-f", "users.txt", "-j", "2"}, want: cliOptions{filePath: "users.txt", jobs: 2, outputPath: "."}},
+	}
+	for _, test := range valid {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := parseOptions(test.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != test.want {
+				t.Fatalf("options = %+v, want %+v", got, test.want)
+			}
+		})
+	}
+
+	invalid := []struct {
+		name string
+		args []string
+	}{
+		{name: "no source", args: nil},
+		{name: "both sources", args: []string{"-u", "alice", "-f", "users.txt"}},
+		{name: "blank username", args: []string{"-u", "   "}},
+		{name: "zero jobs", args: []string{"-u", "alice", "-j", "0"}},
+		{name: "negative jobs", args: []string{"-u", "alice", "--jobs", "-2"}},
+		{name: "positional argument", args: []string{"-u", "alice", "stray"}},
+	}
+	for _, test := range invalid {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := parseOptions(test.args); err == nil {
+				t.Fatal("parseOptions succeeded; want validation error")
+			}
+		})
+	}
+}
+
+func TestLoadTargetsTrimsIgnoresAndDeduplicates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "users.txt")
+	content := "\uFEFF Alice \r\n\r\n  # ignored\r\nbob\r\n Alice \r\n# comment\r\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loadTargets(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Alice", "bob"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("targets = %q, want %q", got, want)
+	}
+}
+
+func TestLoadTargetsRejectsEmptyAndReadOrScanErrors(t *testing.T) {
+	dir := t.TempDir()
+	emptyPath := filepath.Join(dir, "empty.txt")
+	if err := os.WriteFile(emptyPath, []byte("\uFEFF \r\n# comment\r\n\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	longPath := filepath.Join(dir, "long.txt")
+	if err := os.WriteFile(longPath, []byte(strings.Repeat("x", 70*1024)), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{emptyPath, filepath.Join(dir, "missing.txt"), longPath} {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			if _, err := loadTargets(path); err == nil {
+				t.Fatalf("loadTargets(%q) succeeded; want error", path)
+			}
+		})
+	}
+}
+
+func TestRunScansBoundsWorkersAndKeepsOutputTogether(t *testing.T) {
+	usernames := []string{"alice", "bob", "carol", "dave", "eve"}
+	const jobs = 2
+	var active, maxActive int32
+	entered := make(chan struct{}, len(usernames))
+	release := make(chan struct{})
+	done := make(chan []scanOutcome, 1)
+	var out bytes.Buffer
+	go func() {
+		done <- runScans(context.Background(), &out, usernames, jobs, 0, func(_ context.Context, username string, output io.Writer) moduleSummary {
+			current := atomic.AddInt32(&active, 1)
+			for {
+				previous := atomic.LoadInt32(&maxActive)
+				if current <= previous || atomic.CompareAndSwapInt32(&maxActive, previous, current) {
+					break
+				}
+			}
+			entered <- struct{}{}
+			<-release
+			fmt.Fprintf(output, "[%s:start][%s:end]", username, username)
+			atomic.AddInt32(&active, -1)
+			return moduleSummary{successes: 1}
+		})
+	}()
+
+	for range jobs {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("worker pool did not start the configured number of scans")
+		}
+	}
+	moreStarted := false
+	select {
+	case <-entered:
+		moreStarted = true
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	outcomes := <-done
+	if moreStarted {
+		t.Error("more scans started than the jobs limit")
+	}
+	if got := atomic.LoadInt32(&maxActive); got != jobs {
+		t.Errorf("max concurrent scans = %d, want %d", got, jobs)
+	}
+	if len(outcomes) != len(usernames) {
+		t.Fatalf("outcomes = %d, want %d", len(outcomes), len(usernames))
+	}
+	for i, username := range usernames {
+		if outcomes[i].username != username || outcomes[i].status != scanStatusCompleted {
+			t.Errorf("outcome[%d] = %+v, want completed %q", i, outcomes[i], username)
+		}
+		block := fmt.Sprintf("[%s:start][%s:end]", username, username)
+		if !strings.Contains(out.String(), block) {
+			t.Errorf("output %q does not keep %q together", out.String(), block)
+		}
+	}
+}
+
+func TestRunScansClassifiesPartialFailuresAndPanics(t *testing.T) {
+	outcomes := runScans(context.Background(), io.Discard, []string{"partial", "failed", "panic"}, 3, 0, func(_ context.Context, username string, _ io.Writer) moduleSummary {
+		switch username {
+		case "partial":
+			return moduleSummary{successes: 1, failures: 1, results: []modules.Result{{Module: "ok"}}}
+		case "failed":
+			return moduleSummary{failures: 2}
+		default:
+			panic("scan boom")
+		}
+	})
+
+	want := []scanStatus{scanStatusCompleted, scanStatusFailed, scanStatusFailed}
+	for i, status := range want {
+		if outcomes[i].status != status {
+			t.Errorf("outcome[%d] status = %v, want %v", i, outcomes[i].status, status)
+		}
+	}
+	if outcomes[0].moduleFailures != 1 {
+		t.Errorf("partial module failures = %d, want 1", outcomes[0].moduleFailures)
+	}
+}
+
+func TestRunScansAppliesTimeoutPerUsernameAndContinues(t *testing.T) {
+	outcomes := runScans(context.Background(), io.Discard, []string{"slow", "healthy"}, 1, 20*time.Millisecond, func(ctx context.Context, username string, _ io.Writer) moduleSummary {
+		if username == "slow" {
+			<-ctx.Done()
+			return moduleSummary{failures: 1}
+		}
+		if err := ctx.Err(); err != nil {
+			return moduleSummary{failures: 1}
+		}
+		return moduleSummary{successes: 1}
+	})
+
+	if outcomes[0].status != scanStatusTimedOut {
+		t.Errorf("slow status = %v, want timed-out", outcomes[0].status)
+	}
+	if outcomes[1].status != scanStatusCompleted {
+		t.Errorf("healthy status = %v, want completed", outcomes[1].status)
+	}
+}
+
+func TestWriteScanSummaryCountsStatuses(t *testing.T) {
+	var out bytes.Buffer
+	writeScanSummary(&out, []scanOutcome{
+		{status: scanStatusCompleted},
+		{status: scanStatusCompleted},
+		{status: scanStatusFailed},
+		{status: scanStatusTimedOut},
+	})
+	got := out.String()
+	for _, want := range []string{"completed: 2", "failed: 1", "timed-out: 1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary %q lacks %q", got, want)
+		}
 	}
 }

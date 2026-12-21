@@ -135,3 +135,44 @@ func TestWriteBoundsLongUsernameFilename(t *testing.T) {
 		t.Fatalf("username portion %q splits a UTF-8 rune", prefix)
 	}
 }
+
+func TestDistinctUsernamesGetSeparateFilesAndExactWritesAggregate(t *testing.T) {
+	dir := t.TempDir()
+	fw := NewFileWriter(dir)
+	if err := fw.Write("a/b", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Write("a?b", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Write("a/b", "again"); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := filepath.Glob(filepath.Join(dir, "*.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("got %d result files, want 2", len(files))
+	}
+
+	contents := make(map[string]string, len(files))
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[string(data)] = filepath.Base(path)
+	}
+	if _, ok := contents["firstagain"]; !ok {
+		t.Errorf("same username writes did not aggregate: %v", contents)
+	}
+	if _, ok := contents["second"]; !ok {
+		t.Errorf("distinct sanitized username did not get its own file: %v", contents)
+	}
+	wantFirstName := "a_b_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
+	if contents["firstagain"] != wantFirstName {
+		t.Errorf("first filename = %q, want existing name %q", contents["firstagain"], wantFirstName)
+	}
+}
