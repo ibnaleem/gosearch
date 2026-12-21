@@ -270,3 +270,13 @@ func TestSearchSiteStoppedRunIsNotReportedAsUnchecked(t *testing.T) {
 		t.Fatalf("output = %q, want the stop notice", out.String())
 	}
 }
+
+func TestSearchSiteWithOnlyUnverifiedSitesChecksNothing(t *testing.T) {
+	sc := &searchClient{out: &bytes.Buffer{}, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+	sites := []website{{Name: "manual", BaseURL: "https://manual.example/{}", ErrorType: "unknown"}}
+
+	_, uncertain, err := sc.searchSite(context.Background(), "john", sites)
+	if !errors.Is(err, errNoSiteChecked) || len(uncertain) != 1 {
+		t.Fatalf("err = %v, uncertain = %v; want errNoSiteChecked with the manual-check list", err, uncertain)
+	}
+}

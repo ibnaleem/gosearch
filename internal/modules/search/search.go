@@ -62,9 +62,10 @@ var maxMarkerBytes int64 = 5 << 20
 // maxProbes caps the requests in flight at once across a site or domain sweep
 var maxProbes = 32
 
-// errNoSiteChecked means every site probe that was sent failed, so "no sites
-// found" would be a guess rather than an answer
-var errNoSiteChecked = errors.New("no site could be checked (rate limited, server error or timeout)")
+// errNoSiteChecked means no site got a real answer: every probe sent failed,
+// or the only sites were unverified ones that are never probed. "No sites
+// found" would then be a guess rather than an answer.
+var errNoSiteChecked = errors.New("no site could be checked")
 
 // a query used as a subdomain must be a single DNS label (RFC 1123)
 var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
@@ -129,13 +130,18 @@ func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Resu
 		}
 	}
 
-	if err := sc.fileWriter.Write(query, buffer.String()); err != nil {
-		theme.Redf("[!] Could not write output file: %v", err).Fprintln(sc.out)
+	// unverified sites are saved but are not lookups, so with no site checked
+	// only a found domain makes this a successful search
+	failed := siteErr != nil && len(domains) == 0
+
+	// a failed search with nothing to save leaves no empty file behind
+	if buffer.Len() > 0 || !failed {
+		if err := sc.fileWriter.Write(query, buffer.String()); err != nil {
+			theme.Redf("[!] Could not write output file: %v", err).Fprintln(sc.out)
+		}
 	}
 
-	// unverified sites are saved above but are not lookups, so with no site
-	// checked only a found domain makes this a successful search
-	if siteErr != nil && len(domains) == 0 {
+	if failed {
 		return nil, fmt.Errorf("%s(searchSite): search site: %w", sc.Name(), siteErr)
 	}
 
@@ -498,7 +504,8 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 
 	// a stopped run reports the stop instead; the caller sees its deadline
 	var err error
-	if stopped == nil && sentProbes > 0 && failedProbes == sentProbes {
+	// unverified sites are listed without a probe, so they alone check nothing
+	if stopped == nil && failedProbes == sentProbes && (sentProbes > 0 || len(uncertainSites) > 0) {
 		err = errNoSiteChecked
 	}
 
