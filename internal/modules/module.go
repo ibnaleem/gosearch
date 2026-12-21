@@ -15,6 +15,10 @@ import (
 // 404 means a missing record or a real failure for their endpoint.
 var ErrNotFound = errors.New("not found (HTTP 404)")
 
+// ErrSkipped is returned by Search when a module did not search at all, e.g.
+// because its optional API key is missing. It is neither a success nor a failure.
+var ErrSkipped = errors.New("skipped")
+
 // MaxBodyBytes caps an API response read into memory
 const MaxBodyBytes = 10 << 20
 

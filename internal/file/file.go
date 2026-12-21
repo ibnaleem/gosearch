@@ -23,6 +23,7 @@ type FileWriter struct {
 
 	mu      sync.Mutex
 	created map[string]os.FileInfo
+	owners  map[string]string // lowercased file name -> username
 }
 
 func NewFileWriter(path string) *FileWriter {
@@ -30,6 +31,7 @@ func NewFileWriter(path string) *FileWriter {
 		outputPath: path,
 		createdAt:  time.Now(),
 		created:    make(map[string]os.FileInfo),
+		owners:     make(map[string]string),
 	}
 }
 
@@ -46,7 +48,7 @@ func (fw *FileWriter) Write(username, content string) error {
 	}
 
 	// a username like "../x" must not escape the output directory
-	fileName := fmt.Sprintf("%s_%s.txt", safeUsername(username), fw.createdAt.Format("2006-01-02_15-04-05"))
+	fileName := fmt.Sprintf("%s_%s.txt", fw.fileName(username), fw.createdAt.Format("2006-01-02_15-04-05"))
 	filePath := filepath.Join(fw.outputPath, fileName)
 
 	file, err := fw.open(filePath)
@@ -62,14 +64,37 @@ func (fw *FileWriter) Write(username, content string) error {
 	return nil
 }
 
-func safeUsername(username string) string {
-	sanitized := fileNameReplacer.Replace(username)
-	for len(sanitized) > maxUsernameFilenameBytes {
-		_, size := utf8.DecodeLastRuneInString(sanitized)
-		sanitized = sanitized[:len(sanitized)-size]
+// fileName gives each username its own file name for this run. Usernames that
+// sanitize to the same name, or differ only in case (one file on
+// case-insensitive filesystems), get a numeric suffix in first-come order.
+func (fw *FileWriter) fileName(username string) string {
+	base := safeUsername(username)
+	name := base
+	for n := 2; ; n++ {
+		owner, used := fw.owners[strings.ToLower(name)]
+		if !used {
+			fw.owners[strings.ToLower(name)] = username
+			return name
+		}
+		if owner == username {
+			return name
+		}
+		suffix := fmt.Sprintf("_%d", n)
+		name = truncate(base, maxUsernameFilenameBytes-len(suffix)) + suffix
 	}
+}
 
-	return sanitized
+func safeUsername(username string) string {
+	return truncate(fileNameReplacer.Replace(username), maxUsernameFilenameBytes)
+}
+
+// truncate cuts s to at most n bytes without splitting a UTF-8 rune
+func truncate(s string, n int) string {
+	for len(s) > n {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
 }
 
 // open creates the file exclusively on first use, so a pre-planted file or

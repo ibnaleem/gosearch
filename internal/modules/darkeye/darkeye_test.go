@@ -3,6 +3,7 @@ package darkeye
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ibnaleem/gosearch/internal/file"
+	"github.com/ibnaleem/gosearch/internal/modules"
 )
 
 const emptyBreachHouse = `{"ransomware":{"total":0,"results":[]},"breaches":{"total":0,"results":[]},"leads":{"total":0,"results":[]},"stealers":{"total":0,"results":[]}}`
@@ -161,7 +163,7 @@ func TestSearchSkipsProductWithoutKey(t *testing.T) {
 
 	api = &fakeAPI{}
 	dec, _, _ = newClient(t, api, "", "")
-	if result, err := dec.Search(context.Background(), "bob"); result != nil || err != nil || len(api.sent) != 0 {
+	if result, err := dec.Search(context.Background(), "bob"); result != nil || !errors.Is(err, modules.ErrSkipped) || len(api.sent) != 0 {
 		t.Errorf("without keys: result %v, err %v, requests %v", result, err, api.sent)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -120,8 +121,8 @@ func TestSearchSiteReportsBodyReadTimeoutAsFailedProbe(t *testing.T) {
 	sc := &searchClient{out: &out, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
 	sites := []website{{Name: "stalled", BaseURL: stalled.URL + "/{}", ErrorType: "errorMsg", ErrorMsg: "not found"}}
 
-	if _, _, err := sc.searchSite(context.Background(), "john", sites); err != nil {
-		t.Fatalf("searchSite error: %v", err)
+	if _, _, err := sc.searchSite(context.Background(), "john", sites); !errors.Is(err, errNoSiteChecked) {
+		t.Fatalf("searchSite err = %v, want errNoSiteChecked", err)
 	}
 	if !strings.Contains(out.String(), "1 site(s) could not be checked") {
 		t.Fatalf("output = %q, want the stalled site counted as unchecked", out.String())
@@ -203,5 +204,79 @@ func TestSearchSiteCountsUnexpectedRedirectAsUnchecked(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "1 site(s) could not be checked (rate limited, redirected") {
 		t.Fatalf("output = %q, want the redirected site counted as unchecked", out.String())
+	}
+}
+
+func TestSearchSiteReportsWhenNoSiteCouldBeChecked(t *testing.T) {
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer failing.Close()
+	missing := httptest.NewServer(http.NotFoundHandler())
+	defer missing.Close()
+
+	sc := &searchClient{out: &bytes.Buffer{}, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+	site := func(name, url string) website {
+		return website{Name: name, BaseURL: url + "/{}", ErrorType: "status_code", ErrorCode: http.StatusNotFound}
+	}
+
+	if _, _, err := sc.searchSite(context.Background(), "john", []website{site("a", failing.URL), site("b", failing.URL)}); !errors.Is(err, errNoSiteChecked) {
+		t.Fatalf("every probe failed: err = %v, want errNoSiteChecked", err)
+	}
+	if _, _, err := sc.searchSite(context.Background(), "john", []website{site("a", failing.URL), site("b", missing.URL)}); err != nil {
+		t.Fatalf("one site answered not-found: err = %v, want nil", err)
+	}
+}
+
+func TestSearchSiteKeepsUnverifiedSitesWhenNoSiteCouldBeChecked(t *testing.T) {
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer failing.Close()
+
+	var out bytes.Buffer
+	sc := &searchClient{out: &out, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+	sites := []website{
+		{Name: "limited", BaseURL: failing.URL + "/{}", ErrorType: "status_code", ErrorCode: http.StatusNotFound},
+		{Name: "manual", BaseURL: "https://manual.example/{}", ErrorType: "unknown"},
+	}
+
+	_, uncertain, err := sc.searchSite(context.Background(), "john", sites)
+	if !errors.Is(err, errNoSiteChecked) {
+		t.Fatalf("err = %v, want errNoSiteChecked: an unverified site is not a lookup", err)
+	}
+	if len(uncertain) != 1 || !strings.Contains(out.String(), "1 unverified sites") {
+		t.Fatalf("uncertain = %v, output = %q; want the manual-check list kept and printed", uncertain, out.String())
+	}
+}
+
+func TestSearchSiteStoppedRunIsNotReportedAsUnchecked(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer failing.Close()
+
+	var out bytes.Buffer
+	sc := &searchClient{out: &out, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+	sites := []website{{Name: "limited", BaseURL: failing.URL + "/{}", ErrorType: "status_code", ErrorCode: http.StatusNotFound}}
+
+	if _, _, err := sc.searchSite(ctx, "john", sites); err != nil {
+		t.Fatalf("err = %v, want nil: a stopped run reports the stop, not a lookup failure", err)
+	}
+	if !strings.Contains(out.String(), "Site search") {
+		t.Fatalf("output = %q, want the stop notice", out.String())
+	}
+}
+
+func TestSearchSiteWithOnlyUnverifiedSitesChecksNothing(t *testing.T) {
+	sc := &searchClient{out: &bytes.Buffer{}, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+	sites := []website{{Name: "manual", BaseURL: "https://manual.example/{}", ErrorType: "unknown"}}
+
+	_, uncertain, err := sc.searchSite(context.Background(), "john", sites)
+	if !errors.Is(err, errNoSiteChecked) || len(uncertain) != 1 {
+		t.Fatalf("err = %v, uncertain = %v; want errNoSiteChecked with the manual-check list", err, uncertain)
 	}
 }
