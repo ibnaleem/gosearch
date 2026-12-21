@@ -76,11 +76,16 @@ func parseOptions(args []string) (cliOptions, error) {
 		return options, fmt.Errorf("unexpected positional arguments: %s", strings.Join(flags.Args(), " "))
 	}
 
-	// check before trimming, so a blank -u given with -f is still rejected
-	usernameGiven := options.username != ""
-	options.username = strings.TrimSpace(options.username)
-	if usernameGiven && options.filePath != "" || options.username == "" && options.filePath == "" {
+	// which source flags were given, whatever their values
+	given := make(map[string]bool)
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if (given["u"] || given["username"]) == (given["f"] || given["file"]) {
 		return options, errors.New("exactly one of -u/--username or -f/--file is required")
+	}
+
+	options.username = strings.TrimSpace(options.username)
+	if options.username == "" && options.filePath == "" {
+		return options, errors.New("the username or file must not be blank")
 	}
 	if options.jobs <= 0 {
 		return options, errors.New("-j/--jobs must be positive")
