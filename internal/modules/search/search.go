@@ -62,6 +62,10 @@ var maxMarkerBytes int64 = 5 << 20
 // maxProbes caps the requests in flight at once across a site or domain sweep
 var maxProbes = 32
 
+// errNoSiteChecked means every site probe that was sent failed, so "no sites
+// found" would be a guess rather than an answer
+var errNoSiteChecked = errors.New("no site could be checked (rate limited, server error or timeout)")
+
 // a query used as a subdomain must be a single DNS label (RFC 1123)
 var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
@@ -98,6 +102,9 @@ func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Resu
 	}
 
 	sites, uncertainSites, err := sc.searchSite(ctx, query, resources.Websites)
+	if errors.Is(err, errNoSiteChecked) && len(domains) > 0 {
+		err = nil // the domains found still make this a successful search
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s(searchSite): search site: %w", sc.Name(), err)
 	}
@@ -303,6 +310,7 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 		// body too large to search for a marker, so they couldn't be checked;
 		// counted so they don't pass as "not found"
 		failedProbes int
+		sentProbes   int
 
 		slots = make(chan struct{}, maxProbes)
 	)
@@ -391,6 +399,10 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 				httpClient = sc.noRedirectHTTPClient
 			}
 
+			mu.Lock()
+			sentProbes++
+			mu.Unlock()
+
 			response, err := httpClient.Do(request)
 			if err != nil {
 				if ctx.Err() == nil {
@@ -474,6 +486,10 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 
 	if failedProbes > 0 {
 		theme.Yellowf("[!] %d site(s) could not be checked (rate limited, redirected, server error or timeout)", failedProbes).Fprintln(sc.out)
+	}
+
+	if sentProbes > 0 && failedProbes == sentProbes {
+		return nil, uncertainSites, errNoSiteChecked
 	}
 
 	stopped := ctx.Err()
