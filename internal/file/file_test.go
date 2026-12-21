@@ -1,6 +1,7 @@
 package file
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -133,5 +134,112 @@ func TestWriteBoundsLongUsernameFilename(t *testing.T) {
 	}
 	if !utf8.ValidString(prefix) {
 		t.Fatalf("username portion %q splits a UTF-8 rune", prefix)
+	}
+}
+
+func TestDistinctUsernamesGetSeparateFilesAndExactWritesAggregate(t *testing.T) {
+	dir := t.TempDir()
+	fw := NewFileWriter(dir)
+	if err := fw.Write("a/b", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Write("a?b", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Write("a/b", "again"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Write("Alice", "upper"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Write("alice", "lower"); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := filepath.Glob(filepath.Join(dir, "*.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 4 {
+		t.Fatalf("got %d result files, want 4", len(files))
+	}
+
+	contents := make(map[string]string, len(files))
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[string(data)] = filepath.Base(path)
+	}
+	if _, ok := contents["firstagain"]; !ok {
+		t.Errorf("same username writes did not aggregate: %v", contents)
+	}
+	if _, ok := contents["second"]; !ok {
+		t.Errorf("distinct sanitized username did not get its own file: %v", contents)
+	}
+	if _, ok := contents["upper"]; !ok {
+		t.Errorf("uppercase username did not get its own file: %v", contents)
+	}
+	if _, ok := contents["lower"]; !ok {
+		t.Errorf("case-distinct username did not get its own file: %v", contents)
+	}
+	wantFirstName := "a_b_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
+	if contents["firstagain"] != wantFirstName {
+		t.Errorf("first filename = %q, want existing name %q", contents["firstagain"], wantFirstName)
+	}
+}
+
+func TestCollidingNamesGetStableNumericSuffixes(t *testing.T) {
+	fw := NewFileWriter(t.TempDir())
+	for _, username := range []string{"a", "A", "a_2", "A"} {
+		if err := fw.Write(username, username); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stamp := "_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
+	want := map[string]string{"a" + stamp: "a", "A_2" + stamp: "AA", "a_2_2" + stamp: "a_2"}
+
+	// compare the listed names, not paths opened by name: a case-insensitive
+	// filesystem would open "a_2" for "A_2" and hide a wrong case
+	entries, err := os.ReadDir(fw.outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(fw.outputPath, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[entry.Name()] = string(data)
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+}
+
+func TestSuffixedNamesStayWithinTheUsernameBound(t *testing.T) {
+	fw := NewFileWriter(t.TempDir())
+	long := strings.Repeat("x", maxUsernameFilenameBytes)
+	for _, username := range []string{long + "a", long + "b"} {
+		if err := fw.Write(username, username); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	files, err := filepath.Glob(filepath.Join(fw.outputPath, "*.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("want 2 files, got %v", files)
+	}
+	stamp := "_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
+	for _, path := range files {
+		if prefix := strings.TrimSuffix(filepath.Base(path), stamp); len(prefix) > maxUsernameFilenameBytes {
+			t.Errorf("username portion %q is %d bytes, want at most %d", prefix, len(prefix), maxUsernameFilenameBytes)
+		}
 	}
 }

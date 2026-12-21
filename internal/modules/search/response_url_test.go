@@ -3,6 +3,7 @@ package search
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,8 +28,9 @@ func TestSearchSiteMissingResponseURLIsUnverified(t *testing.T) {
 		ErrorType:   "response_url",
 		ResponseURL: "",
 	}})
-	if err != nil {
-		t.Fatalf("searchSite error: %v", err)
+	// the only site is unverified, so nothing was actually checked
+	if !errors.Is(err, errNoSiteChecked) {
+		t.Fatalf("searchSite err = %v, want errNoSiteChecked", err)
 	}
 	if len(found) != 0 {
 		t.Fatalf("found = %v, want none", found)

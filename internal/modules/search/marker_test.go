@@ -3,6 +3,7 @@ package search
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,8 +26,8 @@ func TestSearchSiteCountsOversizedMarkerBodyAsUnchecked(t *testing.T) {
 	sites := []website{{Name: "big", BaseURL: server.URL + "/{}", ErrorType: "errorMsg", ErrorMsg: "not found"}}
 
 	found, _, err := sc.searchSite(context.Background(), "john", sites)
-	if err != nil {
-		t.Fatalf("searchSite error: %v", err)
+	if !errors.Is(err, errNoSiteChecked) {
+		t.Fatalf("searchSite err = %v, want errNoSiteChecked", err)
 	}
 	if len(found) != 0 {
 		t.Fatalf("found = %v, want none: a truncated body could fake a missing marker", found)

@@ -65,7 +65,7 @@ func (bdc *breachDirectoryClient) Search(ctx context.Context, query string) (*mo
 
 	if bdc.apiKey == "" {
 		theme.Yellow("[!] Skipping Breach Directory: no API key provided (use -bd <key>).").Fprintln(bdc.out)
-		return nil, nil
+		return nil, modules.ErrSkipped
 	}
 
 	theme.Cyan("[*] Searching ", query, " on Breach Directory for any compromised passwords...").Fprintln(bdc.out)

@@ -103,7 +103,7 @@ func (dec *darkEyeClient) Search(ctx context.Context, query string) (*modules.Re
 	}
 
 	if len(active) == 0 {
-		return nil, nil
+		return nil, modules.ErrSkipped
 	}
 
 	emails := modules.CommonEmails(query)

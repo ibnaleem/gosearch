@@ -4,12 +4,14 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ibnaleem/gosearch/internal/config"
@@ -29,50 +31,128 @@ import (
 	"github.com/joho/godotenv"
 )
 
-var (
+type cliOptions struct {
 	username              string
+	filePath              string
+	jobs                  int
 	outputPath            string
 	breachDirectoryAPIKey string
 	timeout               time.Duration
 	noFalsePositive       bool
-)
+}
 
-func init() {
-	flag.StringVar(&username, "u", "", "Username to search")
-	flag.StringVar(&username, "username", "", "Username to search")
+func configureFlags(options *cliOptions, output io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet("gosearch", flag.ContinueOnError)
+	flags.SetOutput(output)
 
-	flag.StringVar(&outputPath, "o", ".", "Directory to save the output files (default: current directory)")
-	flag.StringVar(&outputPath, "output", ".", "Directory to save the output files (default: current directory)")
+	flags.StringVar(&options.username, "u", "", "Username to search")
+	flags.StringVar(&options.username, "username", "", "Username to search")
+	flags.StringVar(&options.filePath, "f", "", "File containing usernames")
+	flags.StringVar(&options.filePath, "file", "", "File containing usernames")
+	flags.IntVar(&options.jobs, "j", 1, "Concurrent usernames to scan")
+	flags.IntVar(&options.jobs, "jobs", 1, "Concurrent usernames to scan")
 
-	flag.StringVar(&breachDirectoryAPIKey, "bd", "", "Search Breach Directory with an API Key")
-	flag.StringVar(&breachDirectoryAPIKey, "breach-directory", "", "Search Breach Directory with an API Key")
+	flags.StringVar(&options.outputPath, "o", ".", "Directory to save the output files")
+	flags.StringVar(&options.outputPath, "output", ".", "Directory to save the output files")
 
-	flag.DurationVar(&timeout, "t", 0, "Overall search timeout (e.g. 30s or 2m; default: no timeout)")
-	flag.DurationVar(&timeout, "timeout", 0, "Overall search timeout (e.g. 30s or 2m; default: no timeout)")
+	flags.StringVar(&options.breachDirectoryAPIKey, "bd", "", "Search Breach Directory with an API Key")
+	flags.StringVar(&options.breachDirectoryAPIKey, "breach-directory", "", "Search Breach Directory with an API Key")
 
-	flag.BoolVar(&noFalsePositive, "nfp", false, "Do not show false positives")
-	flag.BoolVar(&noFalsePositive, "no-false-positives", false, "Do not show false positives")
+	flags.DurationVar(&options.timeout, "t", 0, "Timeout per username (e.g. 30s or 2m; default: no timeout)")
+	flags.DurationVar(&options.timeout, "timeout", 0, "Timeout per username (e.g. 30s or 2m; default: no timeout)")
+
+	flags.BoolVar(&options.noFalsePositive, "nfp", false, "Do not show false positives")
+	flags.BoolVar(&options.noFalsePositive, "no-false-positives", false, "Do not show false positives")
+	return flags
+}
+
+func parseOptions(args []string) (cliOptions, error) {
+	var options cliOptions
+	flags := configureFlags(&options, io.Discard)
+	if err := flags.Parse(args); err != nil {
+		return options, err
+	}
+	if len(flags.Args()) != 0 {
+		return options, fmt.Errorf("unexpected positional arguments: %s", strings.Join(flags.Args(), " "))
+	}
+
+	// which source flags were given, whatever their values
+	given := make(map[string]bool)
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if (given["u"] || given["username"]) == (given["f"] || given["file"]) {
+		return options, errors.New("exactly one of -u/--username or -f/--file is required")
+	}
+
+	options.username = strings.TrimSpace(options.username)
+	if options.username == "" && options.filePath == "" {
+		return options, errors.New("the username or file must not be blank")
+	}
+	if options.jobs <= 0 {
+		return options, errors.New("-j/--jobs must be positive")
+	}
+	if options.timeout < 0 {
+		return options, errors.New("-t/--timeout must not be negative")
+	}
+	return options, nil
+}
+
+func printUsage(w io.Writer) {
+	flags := configureFlags(new(cliOptions), w)
+	fmt.Fprintln(w, "Usage: gosearch (-u <username> | -f <file>) [options]")
+	flags.PrintDefaults()
+}
+
+func loadTargets(path string) ([]string, error) {
+	input, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open username file %q: %w", path, err)
+	}
+	defer input.Close()
+
+	scanner := bufio.NewScanner(input)
+	targets := make([]string, 0)
+	seen := make(map[string]struct{})
+	for scanner.Scan() {
+		target := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if target == "" || strings.HasPrefix(target, "#") {
+			continue
+		}
+		if _, duplicate := seen[target]; duplicate {
+			continue
+		}
+		seen[target] = struct{}{}
+		targets = append(targets, target)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("scan username file %q: %w", path, err)
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("username file %q contains no usernames", path)
+	}
+	return targets, nil
 }
 
 func main() {
-	flag.Parse()
-
-	if username == "" {
-		fmt.Fprintln(os.Stderr, "Usage: gosearch -u <username>")
-		fmt.Fprintln(os.Stderr, "For help: gosearch -h")
-		fmt.Fprintln(os.Stderr, "Issues: https://github.com/ibnaleem/gosearch/issues")
+	options, err := parseOptions(os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage(os.Stdout)
+			return
+		}
+		fmt.Fprintf(os.Stderr, "error: %v\nFor help: gosearch -h\n", err)
 		os.Exit(1)
 	}
 
-	if timeout < 0 {
-		fmt.Fprintln(os.Stderr, "Usage: -t/--timeout must not be negative")
-		fmt.Fprintln(os.Stderr, "For help: gosearch -h")
-		fmt.Fprintln(os.Stderr, "Issues: https://github.com/ibnaleem/gosearch/issues")
-		os.Exit(1)
+	targets := []string{options.username}
+	if options.filePath != "" {
+		targets, err = loadTargets(options.filePath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	screen.Clear()
-
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintf(os.Stderr, "warning: could not load .env: %v\n", err)
 	}
@@ -80,41 +160,19 @@ func main() {
 	fmt.Print(config.ASCII)
 	fmt.Println(config.VERSION)
 	fmt.Println(config.SEPERATOR)
-	fmt.Printf(":: %-38s: %s\n", "Query ", username)
-
-	if noFalsePositive {
-		fmt.Printf(":: %-38s: %v\n", "No False Positives", noFalsePositive)
-	}
-
-	fileWriter := file.NewFileWriter(outputPath)
+	fileWriter := file.NewFileWriter(options.outputPath)
 	hashCracker := weakpass.NewHashCracker()
 	leakcheckAPIKey := os.Getenv("LEAKCHECK_API_KEY")
 	darkEyeHIBRAPIKey := os.Getenv("DARKEYE_HIBR_API_KEY")
 	darkEyeBreachHouseAPIKey := os.Getenv("DARKEYE_BREACHHOUSE_API_KEY")
-
-	var (
-		ctx    context.Context
-		cancel context.CancelFunc
-	)
-
-	if timeout > 0 {
-		ctx, cancel = context.WithTimeout(context.Background(), timeout)
-	} else {
-		ctx, cancel = context.WithCancel(context.Background())
-	}
-
-	defer cancel()
-
-	startAt := time.Now()
-
-	results := runModules(ctx, os.Stdout, username, []func(io.Writer) modules.Module{
+	newModules := []func(io.Writer) modules.Module{
 		func(w io.Writer) modules.Module { return gravatar.NewGravatarClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return hudsonrock.NewHudsonRockClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return keybase.NewKeyBaseClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return proxynova.NewProxyNovaClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return github.NewGitHubClient(w, fileWriter) },
 		func(w io.Writer) modules.Module {
-			return breachdirectory.NewBreachDirectoryClient(w, fileWriter, hashCracker, breachDirectoryAPIKey)
+			return breachdirectory.NewBreachDirectoryClient(w, fileWriter, hashCracker, options.breachDirectoryAPIKey)
 		},
 		func(w io.Writer) modules.Module {
 			return leakcheck.NewLeakcheckClient(w, fileWriter, hashCracker, leakcheckAPIKey)
@@ -122,20 +180,38 @@ func main() {
 		func(w io.Writer) modules.Module {
 			return darkeye.NewDarkEyeClient(w, fileWriter, darkEyeHIBRAPIKey, darkEyeBreachHouseAPIKey)
 		},
-		func(w io.Writer) modules.Module { return search.NewSearchClient(w, fileWriter, noFalsePositive) },
-	})
-
-	fmt.Println(config.SEPERATOR)
-	fmt.Println(":: RESULTS ::")
-	fmt.Println(config.SEPERATOR)
-
-	for _, result := range results {
-		fmt.Printf(":: %-38s: %s\n", result.Module, result.Summary)
+		func(w io.Writer) modules.Module {
+			return search.NewSearchClient(w, fileWriter, options.noFalsePositive)
+		},
 	}
 
-	fmt.Println(config.SEPERATOR)
-	fmt.Printf(":: %-38s: %s\n", "Saved to ", outputPath)
-	fmt.Printf(":: %-38s: %s\n", "Completed in", time.Since(startAt).Round(time.Millisecond))
+	startAt := time.Now()
+	scan := func(ctx context.Context, target string, out io.Writer) moduleSummary {
+		fmt.Fprintln(out, config.SEPERATOR)
+		fmt.Fprintf(out, ":: %-38s: %s\n", "Query ", target)
+		if options.noFalsePositive {
+			fmt.Fprintf(out, ":: %-38s: %v\n", "No False Positives", options.noFalsePositive)
+		}
 
+		summary := runModules(ctx, out, target, newModules)
+		fmt.Fprintln(out, config.SEPERATOR)
+		fmt.Fprintln(out, ":: RESULTS ::")
+		fmt.Fprintln(out, config.SEPERATOR)
+		for _, result := range summary.results {
+			fmt.Fprintf(out, ":: %-38s: %s\n", result.Module, result.Summary)
+		}
+		fmt.Fprintln(out, config.SEPERATOR)
+		return summary
+	}
+
+	outcomes := runScans(context.Background(), os.Stdout, targets, options.jobs, options.timeout, scan)
+	allCompleted := writeScanSummary(os.Stdout, outcomes)
 	fmt.Println(config.SEPERATOR)
+	fmt.Printf(":: %-38s: %s\n", "Saved to ", options.outputPath)
+	fmt.Printf(":: %-38s: %s\n", "Completed in", time.Since(startAt).Round(time.Millisecond))
+	fmt.Println(config.SEPERATOR)
+
+	if !allCompleted {
+		os.Exit(1)
+	}
 }
