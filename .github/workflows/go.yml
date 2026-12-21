@@ -55,3 +55,13 @@ jobs:
     # Includes TestDataJSON: schema, duplicates, URLs and errorType fields of data.json.
     - name: Test
       run: go test -race ./...
+
+  # The main ruleset requires a check named "compile". This job gives it one
+  # stable name that passes only when the build passed on every OS.
+  compile:
+    if: always()
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+    - name: Every OS build passed
+      run: test "${{ needs.build.result }}" = success
