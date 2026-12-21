@@ -67,7 +67,7 @@ func configureFlags(options *cliOptions, output io.Writer) *flag.FlagSet {
 }
 
 func parseOptions(args []string) (cliOptions, error) {
-	options := cliOptions{jobs: 1, outputPath: "."}
+	var options cliOptions
 	flags := configureFlags(&options, io.Discard)
 	if err := flags.Parse(args); err != nil {
 		return options, err
@@ -90,8 +90,7 @@ func parseOptions(args []string) (cliOptions, error) {
 }
 
 func printUsage(w io.Writer) {
-	options := cliOptions{jobs: 1, outputPath: "."}
-	flags := configureFlags(&options, w)
+	flags := configureFlags(new(cliOptions), w)
 	fmt.Fprintln(w, "Usage: gosearch (-u <username> | -f <file>) [options]")
 	flags.PrintDefaults()
 }
@@ -106,14 +105,8 @@ func loadTargets(path string) ([]string, error) {
 	scanner := bufio.NewScanner(input)
 	targets := make([]string, 0)
 	seen := make(map[string]struct{})
-	firstLine := true
 	for scanner.Scan() {
-		line := scanner.Text()
-		if firstLine {
-			line = strings.TrimPrefix(line, "\uFEFF")
-			firstLine = false
-		}
-		target := strings.TrimSpace(line)
+		target := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
 		if target == "" || strings.HasPrefix(target, "#") {
 			continue
 		}
