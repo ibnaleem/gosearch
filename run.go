@@ -14,6 +14,8 @@ import (
 	"github.com/ibnaleem/gosearch/internal/theme"
 )
 
+// syncBuffer collects one module's output; modules like Search print from
+// several goroutines at once
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -37,38 +39,25 @@ type moduleSummary struct {
 	successes int
 }
 
-type scanStatus uint8
+type scanStatus string
 
 const (
-	scanStatusUnknown scanStatus = iota
-	scanStatusCompleted
-	scanStatusFailed
-	scanStatusTimedOut
+	scanStatusCompleted scanStatus = "completed"
+	scanStatusFailed    scanStatus = "failed"
+	scanStatusTimedOut  scanStatus = "timed-out"
 )
 
-func (s scanStatus) String() string {
-	switch s {
-	case scanStatusCompleted:
-		return "completed"
-	case scanStatusFailed:
-		return "failed"
-	case scanStatusTimedOut:
-		return "timed-out"
-	default:
-		return "unknown"
-	}
-}
-
 type scanOutcome struct {
-	index    int
 	username string
 	status   scanStatus
-	output   []byte
 	err      error
 }
 
 type scanFunc func(context.Context, string, io.Writer) moduleSummary
 
+// runModules searches query with every module at once, then prints each
+// module's output under its own separator in the order given, as soon as it
+// and every module before it have finished
 func runModules(ctx context.Context, w io.Writer, query string, newModules []func(io.Writer) modules.Module) moduleSummary {
 	runs := make([]*moduleRun, len(newModules))
 	for i, newModule := range newModules {
@@ -111,113 +100,67 @@ func runModules(ctx context.Context, w io.Writer, query string, newModules []fun
 	return summary
 }
 
+// runScans scans up to jobs usernames at once. Each scan's output is buffered
+// and printed as one block when it finishes, so concurrent scans never
+// interleave; outcomes keep the order of usernames.
 func runScans(ctx context.Context, w io.Writer, usernames []string, jobs int, timeout time.Duration, scan scanFunc) []scanOutcome {
-	if len(usernames) == 0 {
-		return nil
-	}
-	if jobs < 1 {
-		jobs = 1
-	}
-	if jobs > len(usernames) {
-		jobs = len(usernames)
-	}
-
-	type scanJob struct {
-		index    int
-		username string
-	}
-	jobsCh := make(chan scanJob)
-	outcomesCh := make(chan scanOutcome, jobs)
-
-	var workers sync.WaitGroup
-	workers.Add(jobs)
-	for range jobs {
-		go func() {
-			defer workers.Done()
-			for job := range jobsCh {
-				outcomesCh <- runScan(ctx, job.index, job.username, timeout, scan)
-			}
-		}()
-	}
-
-	go func() {
-		for index, username := range usernames {
-			jobsCh <- scanJob{index: index, username: username}
-		}
-		close(jobsCh)
-		workers.Wait()
-		close(outcomesCh)
-	}()
-
 	outcomes := make([]scanOutcome, len(usernames))
-	for outcome := range outcomesCh {
-		if len(outcome.output) > 0 {
-			_, _ = w.Write(outcome.output)
-		}
-		outcome.output = nil
-		outcomes[outcome.index] = outcome
-		fmt.Fprintf(w, ":: Scan %-38s: %s\n", outcome.username, outcome.status)
-		if outcome.err != nil {
-			fmt.Fprintf(w, "[x] %v\n", outcome.err)
-		}
-	}
+	slots := make(chan struct{}, max(jobs, 1))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for i, username := range usernames {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			var out bytes.Buffer
+			outcome := runScan(ctx, username, timeout, scan, &out)
 
+			mu.Lock()
+			defer mu.Unlock()
+			_, _ = w.Write(out.Bytes())
+			fmt.Fprintf(w, ":: Scan %-38s: %s\n", username, outcome.status)
+			if outcome.err != nil {
+				fmt.Fprintf(w, "[x] %v\n", outcome.err)
+			}
+			outcomes[i] = outcome
+		})
+	}
+	wg.Wait()
 	return outcomes
 }
 
-func runScan(ctx context.Context, index int, username string, timeout time.Duration, scan scanFunc) (outcome scanOutcome) {
-	outcome.index = index
+// runScan completes when at least one module succeeded, fails when none did
+// or the scan panicked, and times out when its own deadline expires.
+func runScan(ctx context.Context, username string, timeout time.Duration, scan scanFunc, out io.Writer) (outcome scanOutcome) {
 	outcome.username = username
-
-	var scanCtx context.Context
-	var cancel context.CancelFunc
 	if timeout > 0 {
-		scanCtx, cancel = context.WithTimeout(ctx, timeout)
-	} else {
-		scanCtx, cancel = context.WithCancel(ctx)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
 	}
-	defer cancel()
-
-	var output bytes.Buffer
-	var summary moduleSummary
-	var panicErr error
-	func() {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				panicErr = fmt.Errorf("scan panicked: %v", recovered)
-			}
-		}()
-		summary = scan(scanCtx, username, &output)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			outcome.status, outcome.err = scanStatusFailed, fmt.Errorf("scan panicked: %v", recovered)
+		}
 	}()
 
-	outcome.output = output.Bytes()
+	summary := scan(ctx, username, out)
 	switch {
-	case scanCtx.Err() == context.DeadlineExceeded:
-		outcome.status = scanStatusTimedOut
-		outcome.err = context.DeadlineExceeded
-	case panicErr != nil:
-		outcome.status = scanStatusFailed
-		outcome.err = panicErr
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		outcome.status, outcome.err = scanStatusTimedOut, ctx.Err()
 	case summary.successes == 0:
 		outcome.status = scanStatusFailed
 	default:
 		outcome.status = scanStatusCompleted
 	}
-
 	return outcome
 }
 
 func writeScanSummary(w io.Writer, outcomes []scanOutcome) {
-	var completed, failed, timedOut int
+	counts := make(map[scanStatus]int)
 	for _, outcome := range outcomes {
-		switch outcome.status {
-		case scanStatusCompleted:
-			completed++
-		case scanStatusFailed:
-			failed++
-		case scanStatusTimedOut:
-			timedOut++
-		}
+		counts[outcome.status]++
 	}
-	fmt.Fprintf(w, ":: Scan Summary :: completed: %d, failed: %d, timed-out: %d\n", completed, failed, timedOut)
+	fmt.Fprintf(w, ":: Scan Summary :: completed: %d, failed: %d, timed-out: %d\n",
+		counts[scanStatusCompleted], counts[scanStatusFailed], counts[scanStatusTimedOut])
 }
