@@ -1,6 +1,7 @@
 package file
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -199,14 +200,23 @@ func TestCollidingNamesGetStableNumericSuffixes(t *testing.T) {
 
 	stamp := "_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
 	want := map[string]string{"a" + stamp: "a", "A_2" + stamp: "AA", "a_2_2" + stamp: "a_2"}
-	for name, content := range want {
-		got, err := os.ReadFile(filepath.Join(fw.outputPath, name))
+
+	// compare the listed names, not paths opened by name: a case-insensitive
+	// filesystem would open "a_2" for "A_2" and hide a wrong case
+	entries, err := os.ReadDir(fw.outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(fw.outputPath, entry.Name()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(got) != content {
-			t.Errorf("%s = %q, want %q", name, got, content)
-		}
+		got[entry.Name()] = string(data)
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
 	}
 }
 
