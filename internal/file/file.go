@@ -1,6 +1,7 @@
 package file
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,15 +22,19 @@ type FileWriter struct {
 	outputPath string
 	createdAt  time.Time
 
-	mu      sync.Mutex
-	created map[string]os.FileInfo
+	mu             sync.Mutex
+	created        map[string]os.FileInfo
+	userFileNames  map[string]string
+	fileNameOwners map[string]string
 }
 
 func NewFileWriter(path string) *FileWriter {
 	return &FileWriter{
-		outputPath: path,
-		createdAt:  time.Now(),
-		created:    make(map[string]os.FileInfo),
+		outputPath:     path,
+		createdAt:      time.Now(),
+		created:        make(map[string]os.FileInfo),
+		userFileNames:  make(map[string]string),
+		fileNameOwners: make(map[string]string),
 	}
 }
 
@@ -46,7 +51,7 @@ func (fw *FileWriter) Write(username, content string) error {
 	}
 
 	// a username like "../x" must not escape the output directory
-	fileName := fmt.Sprintf("%s_%s.txt", safeUsername(username), fw.createdAt.Format("2006-01-02_15-04-05"))
+	fileName := fmt.Sprintf("%s_%s.txt", fw.fileName(username), fw.createdAt.Format("2006-01-02_15-04-05"))
 	filePath := filepath.Join(fw.outputPath, fileName)
 
 	file, err := fw.open(filePath)
@@ -60,6 +65,30 @@ func (fw *FileWriter) Write(username, content string) error {
 	}
 
 	return nil
+}
+
+func (fw *FileWriter) fileName(username string) string {
+	if fileName, ok := fw.userFileNames[username]; ok {
+		return fileName
+	}
+
+	base := safeUsername(username)
+	fileName := base
+	if owner, used := fw.fileNameOwners[strings.ToLower(fileName)]; used && owner != username {
+		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(username)))
+		fileName = fmt.Sprintf("%s_%s", base, hash)
+		for suffix := 1; ; suffix++ {
+			owner, used = fw.fileNameOwners[strings.ToLower(fileName)]
+			if !used || owner == username {
+				break
+			}
+			fileName = fmt.Sprintf("%s_%s_%d", base, hash, suffix)
+		}
+	}
+
+	fw.userFileNames[username] = fileName
+	fw.fileNameOwners[strings.ToLower(fileName)] = username
+	return fileName
 }
 
 func safeUsername(username string) string {

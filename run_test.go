@@ -75,6 +75,9 @@ func TestRunModulesRunsConcurrentlyAndKeepsOrder(t *testing.T) {
 	if len(summary.results) != 2 || summary.results[0].Module != "slow" || summary.results[1].Module != "fast" {
 		t.Fatalf("results = %+v, want slow then fast", summary.results)
 	}
+	if summary.successes != 2 || summary.failures != 1 {
+		t.Fatalf("module counts = %d successful, %d failed; want 2 and 1", summary.successes, summary.failures)
+	}
 
 	got := out.String()
 	slow, broken, boom, fast := strings.Index(got, "<slow>"), strings.Index(got, "<broken>"), strings.Index(got, "boom"), strings.Index(got, "<fast>")
@@ -134,6 +137,7 @@ func TestParseOptionsSourceJobsAndValidation(t *testing.T) {
 		want cliOptions
 	}{
 		{name: "short username and default jobs", args: []string{"-u", "  alice  "}, want: cliOptions{username: "alice", jobs: 1, outputPath: "."}},
+		{name: "long username alias", args: []string{"--username", "bob", "--jobs", "4"}, want: cliOptions{username: "bob", jobs: 4, outputPath: "."}},
 		{name: "long file and jobs", args: []string{"--file", "users.txt", "--jobs", "3"}, want: cliOptions{filePath: "users.txt", jobs: 3, outputPath: "."}},
 		{name: "short file and jobs", args: []string{"-f", "users.txt", "-j", "2"}, want: cliOptions{filePath: "users.txt", jobs: 2, outputPath: "."}},
 	}
@@ -158,6 +162,7 @@ func TestParseOptionsSourceJobsAndValidation(t *testing.T) {
 		{name: "blank username", args: []string{"-u", "   "}},
 		{name: "zero jobs", args: []string{"-u", "alice", "-j", "0"}},
 		{name: "negative jobs", args: []string{"-u", "alice", "--jobs", "-2"}},
+		{name: "negative timeout", args: []string{"-u", "alice", "-t", "-1s"}},
 		{name: "positional argument", args: []string{"-u", "alice", "stray"}},
 	}
 	for _, test := range invalid {
@@ -268,18 +273,20 @@ func TestRunScansBoundsWorkersAndKeepsOutputTogether(t *testing.T) {
 }
 
 func TestRunScansClassifiesPartialFailuresAndPanics(t *testing.T) {
-	outcomes := runScans(context.Background(), io.Discard, []string{"partial", "failed", "panic"}, 3, 0, func(_ context.Context, username string, _ io.Writer) moduleSummary {
+	outcomes := runScans(context.Background(), io.Discard, []string{"partial", "failed", "panic", "healthy"}, 1, 0, func(_ context.Context, username string, _ io.Writer) moduleSummary {
 		switch username {
 		case "partial":
 			return moduleSummary{successes: 1, failures: 1, results: []modules.Result{{Module: "ok"}}}
 		case "failed":
 			return moduleSummary{failures: 2}
+		case "healthy":
+			return moduleSummary{successes: 1}
 		default:
 			panic("scan boom")
 		}
 	})
 
-	want := []scanStatus{scanStatusCompleted, scanStatusFailed, scanStatusFailed}
+	want := []scanStatus{scanStatusCompleted, scanStatusFailed, scanStatusFailed, scanStatusCompleted}
 	for i, status := range want {
 		if outcomes[i].status != status {
 			t.Errorf("outcome[%d] status = %v, want %v", i, outcomes[i].status, status)

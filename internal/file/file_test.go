@@ -148,13 +148,19 @@ func TestDistinctUsernamesGetSeparateFilesAndExactWritesAggregate(t *testing.T) 
 	if err := fw.Write("a/b", "again"); err != nil {
 		t.Fatal(err)
 	}
+	if err := fw.Write("Alice", "upper"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Write("alice", "lower"); err != nil {
+		t.Fatal(err)
+	}
 
 	files, err := filepath.Glob(filepath.Join(dir, "*.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 2 {
-		t.Fatalf("got %d result files, want 2", len(files))
+	if len(files) != 4 {
+		t.Fatalf("got %d result files, want 4", len(files))
 	}
 
 	contents := make(map[string]string, len(files))
@@ -170,6 +176,12 @@ func TestDistinctUsernamesGetSeparateFilesAndExactWritesAggregate(t *testing.T) 
 	}
 	if _, ok := contents["second"]; !ok {
 		t.Errorf("distinct sanitized username did not get its own file: %v", contents)
+	}
+	if _, ok := contents["upper"]; !ok {
+		t.Errorf("uppercase username did not get its own file: %v", contents)
+	}
+	if _, ok := contents["lower"]; !ok {
+		t.Errorf("case-distinct username did not get its own file: %v", contents)
 	}
 	wantFirstName := "a_b_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
 	if contents["firstagain"] != wantFirstName {
