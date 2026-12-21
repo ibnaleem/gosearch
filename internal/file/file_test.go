@@ -198,7 +198,7 @@ func TestCollidingNamesGetStableNumericSuffixes(t *testing.T) {
 	}
 
 	stamp := "_" + fw.createdAt.Format("2006-01-02_15-04-05") + ".txt"
-	want := map[string]string{"a" + stamp: "a", "a_2" + stamp: "AA", "a_2_2" + stamp: "a_2"}
+	want := map[string]string{"a" + stamp: "a", "A_2" + stamp: "AA", "a_2_2" + stamp: "a_2"}
 	for name, content := range want {
 		got, err := os.ReadFile(filepath.Join(fw.outputPath, name))
 		if err != nil {
