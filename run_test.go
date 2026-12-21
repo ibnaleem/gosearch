@@ -331,12 +331,17 @@ func TestRunScansAppliesTimeoutPerUsernameAndContinues(t *testing.T) {
 
 func TestWriteScanSummaryCountsStatuses(t *testing.T) {
 	var out bytes.Buffer
-	writeScanSummary(&out, []scanOutcome{
+	if writeScanSummary(io.Discard, []scanOutcome{{status: scanStatusCompleted}}) != true {
+		t.Error("all scans completed, want true")
+	}
+	if writeScanSummary(&out, []scanOutcome{
 		{status: scanStatusCompleted},
 		{status: scanStatusCompleted},
 		{status: scanStatusFailed},
 		{status: scanStatusTimedOut},
-	})
+	}) {
+		t.Error("some scans failed, want false")
+	}
 	got := out.String()
 	for _, want := range []string{"completed: 2", "failed: 1", "timed-out: 1"} {
 		if !strings.Contains(got, want) {

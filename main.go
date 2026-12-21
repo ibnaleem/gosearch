@@ -198,9 +198,13 @@ func main() {
 	}
 
 	outcomes := runScans(context.Background(), os.Stdout, targets, options.jobs, options.timeout, scan)
-	writeScanSummary(os.Stdout, outcomes)
+	allCompleted := writeScanSummary(os.Stdout, outcomes)
 	fmt.Println(config.SEPERATOR)
 	fmt.Printf(":: %-38s: %s\n", "Saved to ", options.outputPath)
 	fmt.Printf(":: %-38s: %s\n", "Completed in", time.Since(startAt).Round(time.Millisecond))
 	fmt.Println(config.SEPERATOR)
+
+	if !allCompleted {
+		os.Exit(1)
+	}
 }

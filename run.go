@@ -161,11 +161,14 @@ func runScan(ctx context.Context, username string, timeout time.Duration, scan s
 	return outcome
 }
 
-func writeScanSummary(w io.Writer, outcomes []scanOutcome) {
+// writeScanSummary prints how many scans ended in each status and reports
+// whether every scan completed
+func writeScanSummary(w io.Writer, outcomes []scanOutcome) bool {
 	counts := make(map[scanStatus]int)
 	for _, outcome := range outcomes {
 		counts[outcome.status]++
 	}
 	fmt.Fprintf(w, ":: Scan Summary :: completed: %d, failed: %d, timed-out: %d\n",
 		counts[scanStatusCompleted], counts[scanStatusFailed], counts[scanStatusTimedOut])
+	return counts[scanStatusCompleted] == len(outcomes)
 }
