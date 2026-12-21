@@ -13,8 +13,15 @@ permissions:
 
 jobs:
 
+  # Linux has a case-sensitive filesystem and macOS (by default) does not, so
+  # file-naming bugs can pass on one and fail on the other.
   build:
-    runs-on: ubuntu-latest
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v5
 
