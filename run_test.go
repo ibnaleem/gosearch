@@ -292,9 +292,6 @@ func TestRunScansClassifiesPartialFailuresAndPanics(t *testing.T) {
 			t.Errorf("outcome[%d] status = %v, want %v", i, outcomes[i].status, status)
 		}
 	}
-	if outcomes[0].moduleFailures != 1 {
-		t.Errorf("partial module failures = %d, want 1", outcomes[0].moduleFailures)
-	}
 }
 
 func TestRunScansAppliesTimeoutPerUsernameAndContinues(t *testing.T) {

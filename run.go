@@ -60,13 +60,11 @@ func (s scanStatus) String() string {
 }
 
 type scanOutcome struct {
-	index          int
-	username       string
-	status         scanStatus
-	results        []modules.Result
-	moduleFailures int
-	output         []byte
-	err            error
+	index    int
+	username string
+	status   scanStatus
+	output   []byte
+	err      error
 }
 
 type scanFunc func(context.Context, string, io.Writer) moduleSummary
@@ -190,8 +188,6 @@ func runScan(ctx context.Context, index int, username string, timeout time.Durat
 		summary = scan(scanCtx, username, &output)
 	}()
 
-	outcome.results = summary.results
-	outcome.moduleFailures = summary.failures
 	outcome.output = output.Bytes()
 	switch {
 	case scanCtx.Err() == context.DeadlineExceeded:
