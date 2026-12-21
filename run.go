@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -34,7 +35,6 @@ type moduleRun struct {
 type moduleSummary struct {
 	results   []modules.Result
 	successes int
-	failures  int
 }
 
 type scanStatus uint8
@@ -94,8 +94,10 @@ func runModules(ctx context.Context, w io.Writer, query string, newModules []fun
 		fmt.Fprintln(w, config.SEPERATOR)
 		_, _ = w.Write(run.out.buf.Bytes())
 
+		if errors.Is(run.err, modules.ErrSkipped) {
+			continue // the module already printed why it skipped
+		}
 		if run.err != nil {
-			summary.failures++
 			theme.Redf("[x] %v", run.err).Fprintln(w)
 			continue
 		}

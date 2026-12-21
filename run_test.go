@@ -75,14 +75,29 @@ func TestRunModulesRunsConcurrentlyAndKeepsOrder(t *testing.T) {
 	if len(summary.results) != 2 || summary.results[0].Module != "slow" || summary.results[1].Module != "fast" {
 		t.Fatalf("results = %+v, want slow then fast", summary.results)
 	}
-	if summary.successes != 2 || summary.failures != 1 {
-		t.Fatalf("module counts = %d successful, %d failed; want 2 and 1", summary.successes, summary.failures)
+	if summary.successes != 2 {
+		t.Fatalf("successes = %d, want 2", summary.successes)
 	}
 
 	got := out.String()
 	slow, broken, boom, fast := strings.Index(got, "<slow>"), strings.Index(got, "<broken>"), strings.Index(got, "boom"), strings.Index(got, "<fast>")
 	if slow < 0 || broken < slow || boom < broken || fast < boom {
 		t.Fatalf("output %q is not in module order", got)
+	}
+}
+
+func TestRunModulesDoesNotCountSkippedModules(t *testing.T) {
+	var out bytes.Buffer
+	summary := runModules(context.Background(), &out, "john", []func(io.Writer) modules.Module{
+		fake("skipped", 0, modules.ErrSkipped),
+		fake("broken", 0, errors.New("boom")),
+	})
+
+	if summary.successes != 0 {
+		t.Fatalf("successes = %d, want 0: a skipped module did not search", summary.successes)
+	}
+	if strings.Contains(out.String(), "[x] "+modules.ErrSkipped.Error()) {
+		t.Fatalf("output %q reports a skip as an error", out.String())
 	}
 }
 
@@ -276,9 +291,9 @@ func TestRunScansClassifiesPartialFailuresAndPanics(t *testing.T) {
 	outcomes := runScans(context.Background(), io.Discard, []string{"partial", "failed", "panic", "healthy"}, 1, 0, func(_ context.Context, username string, _ io.Writer) moduleSummary {
 		switch username {
 		case "partial":
-			return moduleSummary{successes: 1, failures: 1, results: []modules.Result{{Module: "ok"}}}
+			return moduleSummary{successes: 1, results: []modules.Result{{Module: "ok"}}}
 		case "failed":
-			return moduleSummary{failures: 2}
+			return moduleSummary{}
 		case "healthy":
 			return moduleSummary{successes: 1}
 		default:
@@ -298,10 +313,10 @@ func TestRunScansAppliesTimeoutPerUsernameAndContinues(t *testing.T) {
 	outcomes := runScans(context.Background(), io.Discard, []string{"slow", "healthy"}, 1, 20*time.Millisecond, func(ctx context.Context, username string, _ io.Writer) moduleSummary {
 		if username == "slow" {
 			<-ctx.Done()
-			return moduleSummary{failures: 1}
+			return moduleSummary{}
 		}
 		if err := ctx.Err(); err != nil {
-			return moduleSummary{failures: 1}
+			return moduleSummary{}
 		}
 		return moduleSummary{successes: 1}
 	})
