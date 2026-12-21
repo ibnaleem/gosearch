@@ -175,6 +175,7 @@ func TestParseOptionsSourceJobsAndValidation(t *testing.T) {
 		{name: "no source", args: nil},
 		{name: "both sources", args: []string{"-u", "alice", "-f", "users.txt"}},
 		{name: "blank username", args: []string{"-u", "   "}},
+		{name: "blank username with file", args: []string{"-u", "   ", "-f", "users.txt"}},
 		{name: "zero jobs", args: []string{"-u", "alice", "-j", "0"}},
 		{name: "negative jobs", args: []string{"-u", "alice", "--jobs", "-2"}},
 		{name: "negative timeout", args: []string{"-u", "alice", "-t", "-1s"}},

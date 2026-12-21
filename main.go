@@ -76,8 +76,10 @@ func parseOptions(args []string) (cliOptions, error) {
 		return options, fmt.Errorf("unexpected positional arguments: %s", strings.Join(flags.Args(), " "))
 	}
 
+	// check before trimming, so a blank -u given with -f is still rejected
+	usernameGiven := options.username != ""
 	options.username = strings.TrimSpace(options.username)
-	if (options.username == "") == (options.filePath == "") {
+	if usernameGiven && options.filePath != "" || options.username == "" && options.filePath == "" {
 		return options, errors.New("exactly one of -u/--username or -f/--file is required")
 	}
 	if options.jobs <= 0 {
