@@ -101,12 +101,9 @@ func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Resu
 		return nil, fmt.Errorf("%s(buildResources): %w", sc.Name(), err)
 	}
 
-	sites, uncertainSites, err := sc.searchSite(ctx, query, resources.Websites)
-	if errors.Is(err, errNoSiteChecked) && len(domains) > 0 {
-		err = nil // the domains found still make this a successful search
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s(searchSite): search site: %w", sc.Name(), err)
+	sites, uncertainSites, siteErr := sc.searchSite(ctx, query, resources.Websites)
+	if siteErr != nil && !errors.Is(siteErr, errNoSiteChecked) {
+		return nil, fmt.Errorf("%s(searchSite): search site: %w", sc.Name(), siteErr)
 	}
 
 	var buffer strings.Builder
@@ -134,6 +131,12 @@ func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Resu
 
 	if err := sc.fileWriter.Write(query, buffer.String()); err != nil {
 		theme.Redf("[!] Could not write output file: %v", err).Fprintln(sc.out)
+	}
+
+	// unverified sites are saved above but are not lookups, so with no site
+	// checked only a found domain makes this a successful search
+	if siteErr != nil && len(domains) == 0 {
+		return nil, fmt.Errorf("%s(searchSite): search site: %w", sc.Name(), siteErr)
 	}
 
 	summary := fmt.Sprintf("%d domain(s), %d site(s) found", len(domains), len(sites))
@@ -488,20 +491,22 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 		theme.Yellowf("[!] %d site(s) could not be checked (rate limited, redirected, server error or timeout)", failedProbes).Fprintln(sc.out)
 	}
 
-	if sentProbes > 0 && failedProbes == sentProbes {
-		return nil, uncertainSites, errNoSiteChecked
-	}
-
 	stopped := ctx.Err()
 	if stopped != nil {
 		theme.Yellowf("[!] Site search %s, showing results found so far", stopReason(stopped)).Fprintln(sc.out)
 	}
 
+	// a stopped run reports the stop instead; the caller sees its deadline
+	var err error
+	if stopped == nil && sentProbes > 0 && failedProbes == sentProbes {
+		err = errNoSiteChecked
+	}
+
 	if len(foundSites) == 0 && len(uncertainSites) == 0 {
-		if stopped == nil {
+		if stopped == nil && err == nil {
 			theme.Redf("[-] No sites found with the query %s", query).Fprintln(sc.out)
 		}
-		return nil, nil, nil
+		return nil, nil, err
 	}
 
 	if len(foundSites) > 0 {
@@ -520,7 +525,7 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 		}
 	}
 
-	return foundSites, uncertainSites, nil
+	return foundSites, uncertainSites, err
 }
 
 func (sc *searchClient) buildResources(ctx context.Context) (*resource, error) {

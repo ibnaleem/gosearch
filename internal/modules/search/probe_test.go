@@ -227,3 +227,46 @@ func TestSearchSiteReportsWhenNoSiteCouldBeChecked(t *testing.T) {
 		t.Fatalf("one site answered not-found: err = %v, want nil", err)
 	}
 }
+
+func TestSearchSiteKeepsUnverifiedSitesWhenNoSiteCouldBeChecked(t *testing.T) {
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer failing.Close()
+
+	var out bytes.Buffer
+	sc := &searchClient{out: &out, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+	sites := []website{
+		{Name: "limited", BaseURL: failing.URL + "/{}", ErrorType: "status_code", ErrorCode: http.StatusNotFound},
+		{Name: "manual", BaseURL: "https://manual.example/{}", ErrorType: "unknown"},
+	}
+
+	_, uncertain, err := sc.searchSite(context.Background(), "john", sites)
+	if !errors.Is(err, errNoSiteChecked) {
+		t.Fatalf("err = %v, want errNoSiteChecked: an unverified site is not a lookup", err)
+	}
+	if len(uncertain) != 1 || !strings.Contains(out.String(), "1 unverified sites") {
+		t.Fatalf("uncertain = %v, output = %q; want the manual-check list kept and printed", uncertain, out.String())
+	}
+}
+
+func TestSearchSiteStoppedRunIsNotReportedAsUnchecked(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer failing.Close()
+
+	var out bytes.Buffer
+	sc := &searchClient{out: &out, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+	sites := []website{{Name: "limited", BaseURL: failing.URL + "/{}", ErrorType: "status_code", ErrorCode: http.StatusNotFound}}
+
+	if _, _, err := sc.searchSite(ctx, "john", sites); err != nil {
+		t.Fatalf("err = %v, want nil: a stopped run reports the stop, not a lookup failure", err)
+	}
+	if !strings.Contains(out.String(), "Site search") {
+		t.Fatalf("output = %q, want the stop notice", out.String())
+	}
+}
