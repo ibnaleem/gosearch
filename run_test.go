@@ -344,3 +344,35 @@ func TestWriteScanSummaryCountsStatuses(t *testing.T) {
 		}
 	}
 }
+
+func TestRunScansStreamsOutputWhenScanningOneAtATime(t *testing.T) {
+	var out syncBuffer
+	release := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runScans(context.Background(), &out, []string{"alice"}, 4, 0, func(_ context.Context, _ string, w io.Writer) moduleSummary {
+			fmt.Fprint(w, "progress")
+			<-release
+			return moduleSummary{successes: 1}
+		})
+	}()
+
+	deadline := time.After(time.Second)
+	for {
+		out.mu.Lock()
+		streamed := strings.Contains(out.buf.String(), "progress")
+		out.mu.Unlock()
+		if streamed {
+			break
+		}
+		select {
+		case <-deadline:
+			close(release)
+			t.Fatal("output was held back until the scan finished")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	close(release)
+	<-done
+}

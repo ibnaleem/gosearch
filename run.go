@@ -100,24 +100,29 @@ func runModules(ctx context.Context, w io.Writer, query string, newModules []fun
 	return summary
 }
 
-// runScans scans up to jobs usernames at once. Each scan's output is buffered
-// and printed as one block when it finishes, so concurrent scans never
-// interleave; outcomes keep the order of usernames.
+// runScans scans up to jobs usernames at once. With more than one job, each
+// scan's output is buffered and printed as one block when it finishes, so
+// concurrent scans never interleave; outcomes keep the order of usernames.
 func runScans(ctx context.Context, w io.Writer, usernames []string, jobs int, timeout time.Duration, scan scanFunc) []scanOutcome {
 	outcomes := make([]scanOutcome, len(usernames))
-	slots := make(chan struct{}, max(jobs, 1))
+	slots := make(chan struct{}, max(min(jobs, len(usernames)), 1))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for i, username := range usernames {
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			var out bytes.Buffer
-			outcome := runScan(ctx, username, timeout, scan, &out)
+			// one scan at a time can't interleave, so it streams straight to w
+			var buffered bytes.Buffer
+			out := io.Writer(&buffered)
+			if cap(slots) == 1 {
+				out = w
+			}
+			outcome := runScan(ctx, username, timeout, scan, out)
 
 			mu.Lock()
 			defer mu.Unlock()
-			_, _ = w.Write(out.Bytes())
+			_, _ = w.Write(buffered.Bytes())
 			fmt.Fprintf(w, ":: Scan %-38s: %s\n", username, outcome.status)
 			if outcome.err != nil {
 				fmt.Fprintf(w, "[x] %v\n", outcome.err)
