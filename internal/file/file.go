@@ -1,7 +1,6 @@
 package file
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,19 +21,17 @@ type FileWriter struct {
 	outputPath string
 	createdAt  time.Time
 
-	mu             sync.Mutex
-	created        map[string]os.FileInfo
-	userFileNames  map[string]string
-	fileNameOwners map[string]string
+	mu      sync.Mutex
+	created map[string]os.FileInfo
+	owners  map[string]string // lowercased file name -> username
 }
 
 func NewFileWriter(path string) *FileWriter {
 	return &FileWriter{
-		outputPath:     path,
-		createdAt:      time.Now(),
-		created:        make(map[string]os.FileInfo),
-		userFileNames:  make(map[string]string),
-		fileNameOwners: make(map[string]string),
+		outputPath: path,
+		createdAt:  time.Now(),
+		created:    make(map[string]os.FileInfo),
+		owners:     make(map[string]string),
 	}
 }
 
@@ -67,28 +64,23 @@ func (fw *FileWriter) Write(username, content string) error {
 	return nil
 }
 
+// fileName gives each username its own file name for this run. Usernames that
+// sanitize to the same name, or differ only in case (one file on
+// case-insensitive filesystems), get a numeric suffix in first-come order.
 func (fw *FileWriter) fileName(username string) string {
-	if fileName, ok := fw.userFileNames[username]; ok {
-		return fileName
-	}
-
 	base := safeUsername(username)
-	fileName := base
-	if owner, used := fw.fileNameOwners[strings.ToLower(fileName)]; used && owner != username {
-		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(username)))
-		fileName = fmt.Sprintf("%s_%s", base, hash)
-		for suffix := 1; ; suffix++ {
-			owner, used = fw.fileNameOwners[strings.ToLower(fileName)]
-			if !used || owner == username {
-				break
-			}
-			fileName = fmt.Sprintf("%s_%s_%d", base, hash, suffix)
+	name := base
+	for n := 2; ; n++ {
+		owner, used := fw.owners[strings.ToLower(name)]
+		if !used {
+			fw.owners[strings.ToLower(name)] = username
+			return name
 		}
+		if owner == username {
+			return name
+		}
+		name = fmt.Sprintf("%s_%d", base, n)
 	}
-
-	fw.userFileNames[username] = fileName
-	fw.fileNameOwners[strings.ToLower(fileName)] = username
-	return fileName
 }
 
 func safeUsername(username string) string {
