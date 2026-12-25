@@ -244,7 +244,7 @@ func TestSuffixedNamesStayWithinTheUsernameBound(t *testing.T) {
 	}
 }
 
-func TestWriteStripsControlCharacters(t *testing.T) {
+func TestWriteEscapesControlCharacters(t *testing.T) {
 	fw := NewFileWriter(t.TempDir())
 	if err := fw.Write("alice", "OS\t: Windows\x1b[2J\x1b]0;owned\a\r\x7f\u009b é 日本\nnext\n"); err != nil {
 		t.Fatal(err)
@@ -258,7 +258,7 @@ func TestWriteStripsControlCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "OS\t: Windows[2J]0;owned é 日本\nnext\n"; string(got) != want {
+	if want := "OS\t: Windows\\x1b[2J\\x1b]0;owned\\a\\r\\x7f\\u009b é 日本\nnext\n"; string(got) != want {
 		t.Errorf("content = %q, want %q", got, want)
 	}
 }

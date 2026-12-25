@@ -90,7 +90,7 @@ func detectTheme() Theme {
 }
 
 func Text(s string, colorCode string) Color {
-	return Color(colorCode + sanitize.StripControl(s) + CurrentTheme.Reset)
+	return Color(colorCode + sanitize.EscapeControl(s) + CurrentTheme.Reset)
 }
 
 func Red(args ...interface{}) Color {
