@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/ibnaleem/gosearch/internal/sanitize"
 )
 
 type Theme struct {
@@ -88,7 +90,7 @@ func detectTheme() Theme {
 }
 
 func Text(s string, colorCode string) Color {
-	return Color(colorCode + s + CurrentTheme.Reset)
+	return Color(colorCode + sanitize.StripControl(s) + CurrentTheme.Reset)
 }
 
 func Red(args ...interface{}) Color {
