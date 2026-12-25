@@ -26,7 +26,8 @@ Preconditions: baseline only. `scan-found` needs network access to `github.com`.
 
   ```sh
   printf '{"websites":[{"name":"Any","base_url":"https://github.com/octocat?q={}","errorType":"status_code"}]}' > "$TMP/any.json"
-  verify.py run --label scan-escape --data "$TMP/any.json" --allow github.com -- -u $'octo\x1b[31mcat' -nfp
+  esc=$(printf '\033')
+  verify.py run --label scan-escape --data "$TMP/any.json" --allow github.com -- -u "octo${esc}[31mcat" -nfp
   ```
 
   Prints `exit=0`. stdout and `cwd/octo*.txt` both have `Found 1 sites with the query octo\x1b[31mcat`, with `\x1b` as four plain characters. The file has no raw escape byte.
