@@ -15,6 +15,9 @@ import (
 // 404 means a missing record or a real failure for their endpoint.
 var ErrNotFound = errors.New("not found (HTTP 404)")
 
+// ErrRateLimited is returned by FetchJSON on HTTP 429.
+var ErrRateLimited = errors.New("rate limit exceeded (HTTP 429)")
+
 // ErrSkipped is returned by Search when a module did not search at all, e.g.
 // because its optional API key is missing. It is neither a success nor a failure.
 var ErrSkipped = errors.New("skipped")
@@ -74,8 +77,11 @@ func FetchJSON[T any](ctx context.Context, httpClient *http.Client, endpoint str
 	case status == http.StatusNotFound:
 		return nil, ErrNotFound
 
-	case status == http.StatusTooManyRequests || status == http.StatusForbidden:
-		return nil, fmt.Errorf("rate limit exceeded or access denied (HTTP %d)", status)
+	case status == http.StatusTooManyRequests:
+		return nil, ErrRateLimited
+
+	case status == http.StatusForbidden:
+		return nil, errors.New("access denied (HTTP 403)")
 
 	case status >= 400:
 		return nil, fmt.Errorf("unexpected status %d", status)

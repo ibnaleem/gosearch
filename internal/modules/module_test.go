@@ -35,6 +35,18 @@ func TestFetchJSONNotFoundReturnsErrNotFound(t *testing.T) {
 	}
 }
 
+func TestFetchJSONRateLimitReturnsErrRateLimited(t *testing.T) {
+	limited := serve(t, http.StatusTooManyRequests, `{}`)
+	if _, err := FetchJSON[fetchPayload](context.Background(), limited.Client(), limited.URL, nil); !errors.Is(err, ErrRateLimited) {
+		t.Errorf("429: err = %v, want ErrRateLimited", err)
+	}
+
+	denied := serve(t, http.StatusForbidden, `{}`)
+	if _, err := FetchJSON[fetchPayload](context.Background(), denied.Client(), denied.URL, nil); err == nil || errors.Is(err, ErrRateLimited) {
+		t.Errorf("403: err = %v, want a non-ErrRateLimited error", err)
+	}
+}
+
 func TestFetchJSONDecodesSuccess(t *testing.T) {
 	server := serve(t, http.StatusOK, `{"name":"zero"}`)
 

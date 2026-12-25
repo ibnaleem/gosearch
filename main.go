@@ -26,6 +26,7 @@ import (
 	"github.com/ibnaleem/gosearch/internal/modules/leakcheck"
 	"github.com/ibnaleem/gosearch/internal/modules/proxynova"
 	"github.com/ibnaleem/gosearch/internal/modules/search"
+	"github.com/ibnaleem/gosearch/internal/modules/vantaprism"
 	"github.com/ibnaleem/gosearch/internal/modules/weakpass"
 	"github.com/inancgumus/screen"
 	"github.com/joho/godotenv"
@@ -168,6 +169,7 @@ func main() {
 	newModules := []func(io.Writer) modules.Module{
 		func(w io.Writer) modules.Module { return gravatar.NewGravatarClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return hudsonrock.NewHudsonRockClient(w, fileWriter) },
+		func(w io.Writer) modules.Module { return vantaprism.NewVantaPrismClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return keybase.NewKeyBaseClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return proxynova.NewProxyNovaClient(w, fileWriter) },
 		func(w io.Writer) modules.Module { return github.NewGitHubClient(w, fileWriter) },
