@@ -71,9 +71,6 @@ src/*.txt
 
 # Claude Code
 CLAUDE.md
-AGENTS.md
-.claude/
-.claude.*
 .mcp.*
 
 
