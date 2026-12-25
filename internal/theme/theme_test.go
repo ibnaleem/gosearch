@@ -1,0 +1,16 @@
+package theme
+
+import (
+	"bytes"
+	"testing"
+)
+
+func TestTextStripsControlCharactersButKeepsColors(t *testing.T) {
+	var out bytes.Buffer
+	Greenf("OS\t: %s\n", "Windows\x1b[2J\x1b]0;owned\a\r\x7f\u009b é 日本").Fprint(&out)
+
+	want := CurrentTheme.Green + "OS\t: Windows[2J]0;owned é 日本\n" + CurrentTheme.Reset
+	if out.String() != want {
+		t.Errorf("output = %q, want %q", out.String(), want)
+	}
+}
