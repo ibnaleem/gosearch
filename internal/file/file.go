@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ibnaleem/gosearch/internal/sanitize"
 )
 
 // path separators plus characters Windows rejects in file names
@@ -57,7 +59,7 @@ func (fw *FileWriter) Write(username, content string) error {
 	}
 	defer file.Close()
 
-	if _, err := file.WriteString(content); err != nil {
+	if _, err := file.WriteString(sanitize.EscapeControl(content)); err != nil {
 		return fmt.Errorf("write output file: %w", err)
 	}
 
