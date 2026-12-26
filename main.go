@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -211,7 +212,12 @@ func main() {
 		return summary
 	}
 
-	outcomes := runScans(context.Background(), os.Stdout, targets, options.jobs, options.timeout, scan)
+	// the first Ctrl-C ends the scans, which save what they have; stop then
+	// restores the default handling, so a second one quits at once
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	context.AfterFunc(ctx, stop)
+
+	outcomes := runScans(ctx, os.Stdout, targets, options.jobs, options.timeout, scan)
 	allCompleted := writeScanSummary(os.Stdout, outcomes)
 	fmt.Println(config.SEPERATOR)
 	fmt.Printf(":: %-38s: %s\n", "Saved to ", options.outputPath)
