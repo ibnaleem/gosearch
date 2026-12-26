@@ -71,10 +71,6 @@ func (hrc *hudsonRockClient) Search(ctx context.Context, query string) (*modules
 	modules.Say(hrc.out, &buffer, "[+] Found %d info-stealer infection(s) for %s:", len(response.Stealers), query)
 
 	for index, entry := range response.Stealers {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
 		modules.Say(hrc.out, &buffer, ":: %03d :: %-18s : %s", index+1, "Stealer Family", entry.StealerFamily)
 		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Date Compromised", entry.DateCompromised)
 		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Computer Name", entry.ComputerName)

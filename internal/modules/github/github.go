@@ -533,10 +533,6 @@ func (ghc *gitHubClient) searchEmailFromCommits(ctx context.Context, query strin
 
 	emails := make(map[string]string) // email -> its result line
 	for _, event := range events {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
 		if event.Type != "PushEvent" || event.Repo.Name == "" || event.Payload.Head == "" {
 			continue
 		}

@@ -262,3 +262,35 @@ func TestWriteEscapesControlCharacters(t *testing.T) {
 		t.Errorf("content = %q, want %q", got, want)
 	}
 }
+
+func TestCheckWritable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new", "results")
+	if err := NewFileWriter(dir).CheckWritable(); err != nil {
+		t.Fatalf("missing directory: err = %v, want it created", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("entries = %v, err = %v, want an empty directory", entries, err)
+	}
+
+	notADir := filepath.Join(dir, "file")
+	if err := os.WriteFile(notADir, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewFileWriter(notADir).CheckWritable(); err == nil {
+		t.Fatal("output path is a file: err = nil, want an error")
+	}
+}
+
+func TestCheckWritableRejectsReadOnlyDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions don't stop writes here")
+	}
+
+	dir := filepath.Join(t.TempDir(), "results")
+	if err := os.Mkdir(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewFileWriter(dir).CheckWritable(); err == nil {
+		t.Fatal("read-only directory: err = nil, want an error")
+	}
+}

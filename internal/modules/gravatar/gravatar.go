@@ -77,10 +77,6 @@ func (gc *gravatarClient) Search(ctx context.Context, query string) (*modules.Re
 	var buffer strings.Builder
 
 	for index, entry := range response.Entry {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
 		modules.Say(gc.out, &buffer, "[+] Gravatar username found: %s", entry.Username)
 
 		if entry.DisplayName != "" {

@@ -133,8 +133,9 @@ func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Resu
 	// only a found domain makes this a successful search
 	failed := siteErr != nil && len(domains) == 0
 
-	// a failed search with nothing to save leaves no empty file behind
-	if buffer.Len() > 0 || !failed {
+	// an empty file means nothing was found, so a failed or interrupted search
+	// with nothing to save leaves none behind
+	if buffer.Len() > 0 || (!failed && ctx.Err() == nil) {
 		if err := sc.fileWriter.Write(query, buffer.String()); err != nil {
 			theme.Redf("[!] Could not write output file: %v", err).Fprintln(sc.out)
 		}

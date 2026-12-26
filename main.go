@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -159,6 +160,12 @@ func main() {
 		}
 	}
 
+	fileWriter := file.NewFileWriter(options.outputPath)
+	if err := fileWriter.CheckWritable(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: can't save results to %q: %v\n", options.outputPath, err)
+		os.Exit(1)
+	}
+
 	screen.Clear()
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintf(os.Stderr, "warning: could not load .env: %v\n", err)
@@ -173,7 +180,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	fileWriter := file.NewFileWriter(options.outputPath)
 	hashCracker := weakpass.NewHashCracker()
 	leakcheckAPIKey := os.Getenv("LEAKCHECK_API_KEY")
 	darkEyeHIBRAPIKey := os.Getenv("DARKEYE_HIBR_API_KEY")
@@ -218,10 +224,15 @@ func main() {
 		return summary
 	}
 
-	outcomes := runScans(context.Background(), os.Stdout, targets, options.jobs, options.timeout, scan)
+	// the first Ctrl-C ends the scans, which save what they have; stop then
+	// restores the default handling, so a second one quits at once
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	context.AfterFunc(ctx, stop)
+
+	outcomes := runScans(ctx, os.Stdout, targets, options.jobs, options.timeout, scan)
 	allCompleted := writeScanSummary(os.Stdout, outcomes)
 	fmt.Println(config.SEPERATOR)
-	fmt.Printf(":: %-38s: %s\n", "Saved to ", options.outputPath)
+	fmt.Printf(":: %-38s: %s\n", "Output directory", options.outputPath)
 	fmt.Printf(":: %-38s: %s\n", "Completed in", time.Since(startAt).Round(time.Millisecond))
 	fmt.Println(config.SEPERATOR)
 

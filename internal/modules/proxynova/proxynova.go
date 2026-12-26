@@ -56,10 +56,6 @@ func (pnc *proxyNovaClient) Search(ctx context.Context, query string) (*modules.
 	modules.Say(pnc.out, &buffer, "[+] Found %d compromised passwords for %s (showing %d):", response.Count, query, len(response.Lines))
 
 	for index, entry := range response.Lines {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
 		parts := strings.SplitN(entry, ":", 2)
 		if len(parts) != 2 {
 			continue

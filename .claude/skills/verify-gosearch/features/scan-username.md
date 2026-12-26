@@ -21,7 +21,7 @@ A user gives one username and gets a report from each source, a results table, a
 Preconditions: baseline only. `scan-found` needs network access to `github.com`.
 
 - **Hit and file.** Run `verify.py run --label scan-found --allow github.com -- -u octocat -nfp`. Prints `exit=0`. stdout has `Found 1 sites with the query octocat`, `https://github.com/octocat` and `completed: 1, failed: 0, timed-out: 0`. `cwd/octocat_*.txt` lists the same URL.
-- **Long flags.** Run `verify.py run --label scan-long --allow github.com -- --username octocat --no-false-positives --output results`. Same result, with the file in `cwd/results/` and `Saved to` showing `results`.
+- **Long flags.** Run `verify.py run --label scan-long --allow github.com -- --username octocat --no-false-positives --output results`. Same result, with the file in `cwd/results/` and `Output directory` showing `results`.
 - **Control characters.** Make a list whose one entry matches any name, then scan a name holding a color code:
 
   ```sh
@@ -37,5 +37,5 @@ Preconditions: baseline only. `scan-found` needs network access to `github.com`.
 ## Gotchas
 
 - A scan is `completed` if at least one source succeeded. Red `[x]` lines from other sources are expected and don't change the exit code.
-- An empty result file is normal when a search finished with no hits, and after a timeout. Only a failed scan leaves no file.
+- An empty result file is normal when a search finished with no hits. A failed, timed-out or interrupted search with nothing to save leaves no file.
 - `N site(s) could not be checked` is expected: it counts the hosts the proxy denied.

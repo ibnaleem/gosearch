@@ -121,10 +121,6 @@ func (kbc *keyBaseClient) Search(ctx context.Context, query string) (*modules.Re
 	var buffer strings.Builder
 
 	for index, entry := range response.Users {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
 		if entry.ID == "" && entry.Basics.Username == "" {
 			theme.Red("[-] No Keybase profile found for ", query).Fprintln(kbc.out)
 			return nil, nil
