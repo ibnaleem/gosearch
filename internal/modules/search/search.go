@@ -51,6 +51,10 @@ type website struct {
 // in 8s, while a dead host otherwise holds the whole search for the 30s client timeout
 var probeTimeout = 15 * time.Second
 
+// maxHTTPSShare is the part of probeTimeout a domain's https attempt may use, so
+// a filtered https port leaves time for http
+const maxHTTPSShare = 2.0 / 3
+
 // maxMarkerBytes caps a page read to look for an errorMsg or profilePresence marker
 var maxMarkerBytes int64 = 5 << 20
 
@@ -186,7 +190,14 @@ func (sc *searchClient) searchDomain(ctx context.Context, query string) ([]strin
 			// back to http; a domain that doesn't respond is just not found
 			var response *http.Response
 			for _, scheme := range []string{"https", "http"} {
-				request, err := http.NewRequestWithContext(domainCtx, http.MethodGet, scheme+"://"+domain, nil)
+				attemptCtx := domainCtx
+				if scheme == "https" {
+					httpsCtx, cancel := context.WithTimeout(domainCtx, time.Duration(float64(probeTimeout)*maxHTTPSShare))
+					defer cancel()
+					attemptCtx = httpsCtx
+				}
+
+				request, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, scheme+"://"+domain, nil)
 				if err != nil {
 					return
 				}
