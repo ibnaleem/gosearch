@@ -280,3 +280,17 @@ func TestCheckWritable(t *testing.T) {
 		t.Fatal("output path is a file: err = nil, want an error")
 	}
 }
+
+func TestCheckWritableRejectsReadOnlyDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions don't stop writes here")
+	}
+
+	dir := filepath.Join(t.TempDir(), "results")
+	if err := os.Mkdir(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewFileWriter(dir).CheckWritable(); err == nil {
+		t.Fatal("read-only directory: err = nil, want an error")
+	}
+}
