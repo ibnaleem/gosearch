@@ -37,5 +37,5 @@ Preconditions: baseline only. `scan-found` needs network access to `github.com`.
 ## Gotchas
 
 - A scan is `completed` if at least one source succeeded. Red `[x]` lines from other sources are expected and don't change the exit code.
-- An empty result file is normal when a search finished with no hits. A failed, timed-out or interrupted scan with nothing to save leaves no file.
+- An empty result file is normal when a search finished with no hits. A failed, timed-out or interrupted search with nothing to save leaves no file.
 - `N site(s) could not be checked` is expected: it counts the hosts the proxy denied.
