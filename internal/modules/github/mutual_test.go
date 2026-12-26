@@ -57,6 +57,12 @@ func TestFindMutualFollowers(t *testing.T) {
 		{"stops when every follower matched", 2 * pageSize, func(string) ([]gitHubFollowersResponse, error) {
 			return fullPage("alice", "bob"), nil
 		}, []string{"alice", "bob"}, 1, false},
+		{"counts an account repeated on the next page once", 3 * pageSize, func(n string) ([]gitHubFollowersResponse, error) {
+			if n == "3" {
+				return fullPage("bob"), nil
+			}
+			return fullPage("alice"), nil
+		}, []string{"alice", "bob"}, 3, false},
 		{"keeps matches found before a failure", 2 * pageSize, func(n string) ([]gitHubFollowersResponse, error) {
 			if n == "1" {
 				return fullPage("alice"), nil
@@ -74,6 +80,9 @@ func TestFindMutualFollowers(t *testing.T) {
 			requests := 0
 			ghc := &gitHubClient{httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				requests++
+				if r.URL.Path != "/users/someone/following" || r.URL.Query().Get("per_page") != fmt.Sprint(pageSize) {
+					t.Errorf("unexpected request %s", r.URL)
+				}
 				page, err := tc.page(r.URL.Query().Get("page"))
 				if err != nil {
 					return nil, err

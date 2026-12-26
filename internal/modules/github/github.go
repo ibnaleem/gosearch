@@ -533,7 +533,8 @@ func (ghc *gitHubClient) findMutualFollowers(ctx context.Context, query string, 
 		}
 
 		for _, account := range *following {
-			if slices.Contains(followers, account) {
+			// the list can shift between requests and repeat an account on the next page
+			if slices.Contains(followers, account) && !slices.Contains(mutualFollowers, account.Login) {
 				mutualFollowers = append(mutualFollowers, account.Login)
 			}
 		}
