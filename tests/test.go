@@ -298,14 +298,17 @@ func main() {
 		fmt.Print(Yellow + "[*] Please provide an error message found in the response body for me to check if I can detect it for invalid usernames: " + Reset)
 
 		scanner := bufio.NewScanner(os.Stdin)
-		if !scanner.Scan() {
-			if err := scanner.Err(); err != nil {
-				fmt.Println(Red + "Error reading input: " + err.Error() + Reset)
-				os.Exit(1)
-			}
-			return
+		scanner.Scan()
+		if err := scanner.Err(); err != nil {
+			fmt.Println(Red + "Error reading input: " + err.Error() + Reset)
+			os.Exit(1)
 		}
+
 		errorMsg = scanner.Text()
+		if errorMsg == "" {
+			fmt.Println(Red + "Error message not provided. Exiting..." + Reset)
+			os.Exit(1)
+		}
 	}
 
 	fmt.Println(Yellow+"[*] Testing URL:", url+Reset)
