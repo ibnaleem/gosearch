@@ -310,7 +310,7 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 		foundSites     []string
 		uncertainSites []string
 
-		// sites that were rate-limited, failed server-side, timed out or sent a
+		// sites that blocked the request, were rate-limited, failed server-side, timed out or sent a
 		// body too large to search for a marker, so they couldn't be checked;
 		// counted so they don't pass as "not found"
 		failedProbes int
@@ -420,7 +420,12 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 
 			defer response.Body.Close()
 
-			if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+			// bot protection answers 401 or 403 whether or not the profile exists,
+			// unless that is the status the site uses for a missing profile
+			blocked := (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) &&
+				response.StatusCode != site.ErrorCode
+
+			if blocked || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
 				mu.Lock()
 				failedProbes++
 				mu.Unlock()
@@ -489,7 +494,7 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 	slices.Sort(uncertainSites)
 
 	if failedProbes > 0 {
-		theme.Yellowf("[!] %d site(s) could not be checked (rate limited, redirected, server error or timeout)", failedProbes).Fprintln(sc.out)
+		theme.Yellowf("[!] %d site(s) could not be checked (blocked, rate limited, redirected, server error or timeout)", failedProbes).Fprintln(sc.out)
 	}
 
 	stopped := ctx.Err()
