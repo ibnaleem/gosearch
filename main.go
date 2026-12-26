@@ -28,7 +28,6 @@ import (
 	"github.com/ibnaleem/gosearch/internal/modules/search"
 	"github.com/ibnaleem/gosearch/internal/modules/vantaprism"
 	"github.com/ibnaleem/gosearch/internal/modules/weakpass"
-	"github.com/inancgumus/screen"
 	"github.com/joho/godotenv"
 )
 
@@ -153,7 +152,7 @@ func main() {
 		}
 	}
 
-	screen.Clear()
+	fmt.Print("\033[H\033[2J") // clear the screen
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintf(os.Stderr, "warning: could not load .env: %v\n", err)
 	}
