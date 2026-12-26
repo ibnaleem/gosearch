@@ -1,6 +1,7 @@
 package search
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -46,12 +47,16 @@ func TestLoadSitesFallsBackInOrder(t *testing.T) {
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})}
 
-			sites, err := loadSites(t.Context(), io.Discard, httpClient, []byte(siteList("built-in")))
+			var out bytes.Buffer
+			sites, err := loadSites(t.Context(), &out, httpClient, []byte(siteList("built-in")))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(sites) != 1 || sites[0].Name != tc.want {
 				t.Fatalf("sites = %+v, want %s", sites, tc.want)
+			}
+			if ignored := strings.Contains(out.String(), "Ignoring the local"); ignored != (tc.local == "[]") {
+				t.Errorf("output = %q, want a broken local copy reported", out.String())
 			}
 		})
 	}

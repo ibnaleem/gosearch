@@ -36,10 +36,12 @@ func loadSites(ctx context.Context, out io.Writer, httpClient *http.Client, buil
 	}
 
 	if body, readErr := os.ReadFile("data.json"); readErr == nil {
-		if sites, decodeErr := decodeSites(body); decodeErr == nil {
+		sites, decodeErr := decodeSites(body)
+		if decodeErr == nil {
 			theme.Yellowf("[!] Failed to download data.json (%v), using local copy instead...", err).Fprintln(out)
 			return sites, nil
 		}
+		theme.Yellowf("[!] Ignoring the local data.json: %v", decodeErr).Fprintln(out)
 	}
 
 	theme.Yellowf("[!] Failed to download data.json (%v), using built-in copy instead...", err).Fprintln(out)
