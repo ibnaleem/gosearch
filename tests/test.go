@@ -100,15 +100,20 @@ func UnmarshalJSON() (Data, error) {
 
 // decodedBody wraps res.Body in the reader matching its Content-Encoding.
 func decodedBody(res *http.Response) (io.Reader, error) {
+	body := bufio.NewReader(res.Body)
+	if _, err := body.Peek(1); err == io.EOF {
+		return body, nil // the decoders fail on an empty body
+	}
+
 	switch res.Header.Get("Content-Encoding") {
 	case "gzip":
-		return gzip.NewReader(res.Body)
+		return gzip.NewReader(body)
 	case "deflate":
-		return zlib.NewReader(res.Body)
+		return zlib.NewReader(body)
 	case "br":
-		return brotli.NewReader(res.Body), nil
+		return brotli.NewReader(body), nil
 	default:
-		return res.Body, nil
+		return body, nil
 	}
 }
 

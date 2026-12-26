@@ -28,6 +28,20 @@ func TestSaveBodyKeepsErrorResponses(t *testing.T) {
 	}
 }
 
+func TestReadBodyAcceptsAnEmptyCompressedBody(t *testing.T) {
+	for _, encoding := range []string{"gzip", "deflate", "br"} {
+		res := &http.Response{
+			Header: http.Header{"Content-Encoding": {encoding}},
+			Body:   http.NoBody,
+		}
+
+		body, err := readBody(res)
+		if err != nil || len(body) != 0 {
+			t.Errorf("%s: readBody = %q, %v, want an empty body", encoding, body, err)
+		}
+	}
+}
+
 func TestErrorStatusVerdict(t *testing.T) {
 	for status, want := range map[int]string{
 		http.StatusOK:                 "",
