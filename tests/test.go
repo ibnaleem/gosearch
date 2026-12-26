@@ -112,10 +112,9 @@ func decodedBody(res *http.Response) (io.Reader, error) {
 	}
 }
 
-func Mode0(url string) {
-	fmt.Println(Yellow+"[*] Testing URL:", url+Reset)
-	fmt.Println(Yellow + "[*] Mode: 0 (Status Code)" + Reset)
-
+// request sends a GET request with browser-like headers and prints the status
+// and final URL, whatever the status is. The caller closes the body.
+func request(url string, followRedirects bool) *http.Response {
 	client := &http.Client{
 		Timeout: 120 * time.Second,
 		Transport: &http.Transport{
@@ -124,14 +123,15 @@ func Mode0(url string) {
 			DialContext: (&net.Dialer{
 				Timeout:   30 * time.Second,
 				KeepAlive: 30 * time.Second,
-				DualStack: true,
 			}).DialContext,
-			MaxIdleConns:          100,
-			IdleConnTimeout:       90 * time.Second,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ExpectContinueTimeout: 1 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
 		},
-		Jar: nil,
+	}
+
+	if !followRedirects {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
 	}
 
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -155,272 +155,66 @@ func Mode0(url string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-
-	defer res.Body.Close()
 
 	fmt.Println(Green+"[+] Response:", res.Status+Reset)
 	fmt.Println(Green+"[+] Response URL:", res.Request.URL.String()+Reset)
+
+	return res
 }
 
-func Mode1(url string) {
-	fmt.Println(Yellow+"[*] Testing URL:", url+Reset)
-	fmt.Println(Yellow + "[*] Mode: 1 (Response Body)" + Reset)
-
-	client := &http.Client{
-		Timeout: 120 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: tlsConfig,
-			Proxy:           http.ProxyFromEnvironment,
-			DialContext: (&net.Dialer{
-				Timeout:   30 * time.Second,
-				KeepAlive: 30 * time.Second,
-				DualStack: true,
-			}).DialContext,
-			MaxIdleConns:          100,
-			IdleConnTimeout:       90 * time.Second,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ExpectContinueTimeout: 1 * time.Second,
-		},
-		Jar: nil,
-	}
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
-	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
-	req.Header.Set("Connection", "keep-alive")
-	req.Header.Set("Upgrade-Insecure-Requests", "1")
-	req.Header.Set("Sec-Fetch-Dest", "document")
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
-	req.Header.Set("Sec-Fetch-Site", "none")
-	req.Header.Set("Sec-Fetch-User", "?1")
-	req.Header.Set("Cache-Control", "max-age=0")
-
-	res, err := client.Do(req)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	defer res.Body.Close()
-
+func readBody(res *http.Response) ([]byte, error) {
 	reader, err := decodedBody(res)
 	if err != nil {
-		fmt.Printf("Error decoding response body: %v\n", err)
-		return
-	}
-
-	if res.StatusCode >= 400 {
-		return
+		return nil, fmt.Errorf("decode response body: %w", err)
 	}
 
 	body, err := io.ReadAll(reader)
 	if err != nil {
-		fmt.Printf("Error reading response body: %v\n", err)
-		return
+		return nil, fmt.Errorf("read response body: %w", err)
 	}
 
-	os.WriteFile("response.txt", body, 0600)
-	fmt.Println(Green+"[+] Response:", res.Status+Reset)
-	fmt.Println(Green+"[+] Response URL:", res.Request.URL.String()+Reset)
-	fmt.Println(Green + "[+] Saved response to response.txt" + Reset)
+	return body, nil
 }
 
-func Mode2(url string) {
-	fmt.Println(Yellow+"[*] Testing URL:", url+Reset)
-	fmt.Println(Yellow + "[*] Mode: 2 (Status Code Without Following Redirects)" + Reset)
+func checkStatus(url string, followRedirects bool) {
+	request(url, followRedirects).Body.Close()
+}
 
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-		},
-	}
-
-	client := &http.Client{
-		Timeout:   85 * time.Second,
-		Transport: transport,
-	}
-
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
-	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
-	req.Header.Set("Connection", "keep-alive")
-	req.Header.Set("Upgrade-Insecure-Requests", "1")
-	req.Header.Set("Sec-Fetch-Dest", "document")
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
-	req.Header.Set("Sec-Fetch-Site", "none")
-	req.Header.Set("Sec-Fetch-User", "?1")
-	req.Header.Set("Cache-Control", "max-age=0")
-
-	res, err := client.Do(req)
-	if err != nil {
-		log.Fatal(err)
-	}
-
+func saveBody(url string, followRedirects bool) error {
+	res := request(url, followRedirects)
 	defer res.Body.Close()
 
-	fmt.Println(Green+"[+] Response:", res.Status+Reset)
-	fmt.Println(Green+"[+] Response URL:", res.Request.URL.String()+Reset)
-}
-
-func Mode3(url string) {
-	fmt.Println(Yellow+"[*] Testing URL:", url+Reset)
-	fmt.Println(Yellow + "[*] Mode: 3 (Response Body Without Following Redirects)" + Reset)
-
-	client := &http.Client{
-		Timeout: 120 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: tlsConfig,
-			Proxy:           http.ProxyFromEnvironment,
-			DialContext: (&net.Dialer{
-				Timeout:   30 * time.Second,
-				KeepAlive: 30 * time.Second,
-				DualStack: true,
-			}).DialContext,
-			MaxIdleConns:          100,
-			IdleConnTimeout:       90 * time.Second,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ExpectContinueTimeout: 1 * time.Second,
-		},
-		Jar: nil,
-	}
-
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	body, err := readBody(res)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
-	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
-	req.Header.Set("Connection", "keep-alive")
-	req.Header.Set("Upgrade-Insecure-Requests", "1")
-	req.Header.Set("Sec-Fetch-Dest", "document")
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
-	req.Header.Set("Sec-Fetch-Site", "none")
-	req.Header.Set("Sec-Fetch-User", "?1")
-	req.Header.Set("Cache-Control", "max-age=0")
-
-	res, err := client.Do(req)
-	if err != nil {
-		log.Fatal(err)
+	if err := os.WriteFile("response.txt", body, 0600); err != nil {
+		return fmt.Errorf("save response body: %w", err)
 	}
 
-	defer res.Body.Close()
-
-	reader, err := decodedBody(res)
-	if err != nil {
-		fmt.Printf("Error decoding response body: %v\n", err)
-		return
-	}
-
-	if res.StatusCode >= 400 {
-		return
-	}
-
-	body, err := io.ReadAll(reader)
-	if err != nil {
-		fmt.Printf("Error reading response body: %v\n", err)
-		return
-	}
-
-	os.WriteFile("response.txt", body, 0600)
-	fmt.Println(Green+"[+] Response:", res.Status+Reset)
-	fmt.Println(Green+"[+] Response URL:", res.Request.URL.String()+Reset)
 	fmt.Println(Green + "[+] Saved response to response.txt" + Reset)
+	return nil
 }
 
-func Mode4(url string, errorMsg string) {
-	fmt.Println(Yellow+"[*] Testing URL:", url+Reset)
+func checkErrorMessage(url, errorMsg string) error {
 	fmt.Println(Yellow+"[*] Testing error message:", errorMsg+Reset)
-	fmt.Println(Yellow + "[*] Mode: 4 (Error Message Check)" + Reset)
 
-	client := &http.Client{
-		Timeout: 120 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: tlsConfig,
-			Proxy:           http.ProxyFromEnvironment,
-			DialContext: (&net.Dialer{
-				Timeout:   30 * time.Second,
-				KeepAlive: 30 * time.Second,
-				DualStack: true,
-			}).DialContext,
-			MaxIdleConns:          100,
-			IdleConnTimeout:       90 * time.Second,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ExpectContinueTimeout: 1 * time.Second,
-		},
-		Jar: nil,
-	}
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
-	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
-	req.Header.Set("Connection", "keep-alive")
-	req.Header.Set("Upgrade-Insecure-Requests", "1")
-	req.Header.Set("Sec-Fetch-Dest", "document")
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
-	req.Header.Set("Sec-Fetch-Site", "none")
-	req.Header.Set("Sec-Fetch-User", "?1")
-	req.Header.Set("Cache-Control", "max-age=0")
-
-	res, err := client.Do(req)
-	if err != nil {
-		log.Fatal(err)
-	}
-
+	res := request(url, true)
 	defer res.Body.Close()
 
-	reader, err := decodedBody(res)
+	body, err := readBody(res)
 	if err != nil {
-		fmt.Printf("Error decoding response body: %v\n", err)
-		return
+		return err
 	}
 
-	if res.StatusCode >= 400 {
-		return
-	}
-
-	body, err := io.ReadAll(reader)
-	if err != nil {
-		fmt.Printf("Error reading response body: %v\n", err)
-		return
-	}
-
-	bodyStr := string(body)
-	fmt.Println(Green+"[+] Response:", res.Status+Reset)
-	fmt.Println(Green+"[+] Response URL:", res.Request.URL.String()+Reset)
-
-	if strings.Contains(bodyStr, errorMsg) {
+	if strings.Contains(string(body), errorMsg) {
 		fmt.Println(Green + "[+] Error message found in response body: " + errorMsg + "\n[+] This means if a profile does not exist on " + url + " I can detect it!" + Reset)
 	} else {
 		fmt.Println(Red + "[-] Error message not found in response body: " + errorMsg + "\n[-] This means if a profile does not exist on " + url + " I CANNOT detect it!" + Reset)
 	}
+
+	return nil
 }
 
 func main() {
@@ -447,9 +241,10 @@ func main() {
 			}
 
 			fmt.Println(Green + "Number of websites I can search: " + strconv.Itoa(len(data.Websites)) + Reset)
-		} else {
-			fmt.Println(Red + "Mode not provided. Please provide either 0, 1, 2, or 3. Exiting..." + Reset)
+			return
 		}
+
+		fmt.Println(Red + "Mode not provided. Please provide either 0, 1, 2, 3 or 4. Exiting..." + Reset)
 		os.Exit(1)
 	} else if len(os.Args) > 3 {
 		fmt.Println(Red + "Usage: gosearch <url> <mode>\nIssues: https://github.com/ibnaleem/gosearch/issues" + Reset)
@@ -459,33 +254,49 @@ func main() {
 	url := os.Args[1]
 	mode := os.Args[2]
 
-	if mode == "0" {
-		Mode0(url)
-	} else if mode == "1" {
-		Mode1(url)
-	} else if mode == "2" {
-		Mode2(url)
-	} else if mode == "3" {
-		Mode3(url)
-	} else if mode == "4" {
+	modeNames := map[string]string{
+		"0": "Status Code",
+		"1": "Response Body",
+		"2": "Status Code Without Following Redirects",
+		"3": "Response Body Without Following Redirects",
+		"4": "Error Message Check",
+	}
 
-		scanner := bufio.NewScanner(os.Stdin)
+	name, ok := modeNames[mode]
+	if !ok {
+		fmt.Println(Red + "Invalid mode. Please provide either 0, 1, 2, 3 or 4. Exiting..." + Reset)
+		os.Exit(1)
+	}
 
-		var errorMsg string
+	var errorMsg string
+	if mode == "4" {
 		fmt.Print(Yellow + "[*] Please provide an error message found in the response body for me to check if I can detect it for invalid usernames: " + Reset)
 
-		if scanner.Scan() {
-			errorMsg = scanner.Text()
-			Mode4(url, errorMsg)
+		scanner := bufio.NewScanner(os.Stdin)
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				fmt.Println(Red + "Error reading input: " + err.Error() + Reset)
+				os.Exit(1)
+			}
+			return
 		}
+		errorMsg = scanner.Text()
+	}
 
-		if err := scanner.Err(); err != nil {
-			fmt.Println(Red + "Error reading input: " + err.Error() + Reset)
-			os.Exit(1)
-		}
+	fmt.Println(Yellow+"[*] Testing URL:", url+Reset)
+	fmt.Println(Yellow + "[*] Mode: " + mode + " (" + name + ")" + Reset)
 
-	} else {
-		fmt.Println(Red + "Invalid mode. Please provide either 0, 1, 2, 3 or 4. Exiting..." + Reset)
+	var err error
+	switch mode {
+	case "0", "2":
+		checkStatus(url, mode == "0")
+	case "1", "3":
+		err = saveBody(url, mode == "1")
+	case "4":
+		err = checkErrorMessage(url, errorMsg)
+	}
+	if err != nil {
+		fmt.Println(Red + "[-] Error: " + err.Error() + Reset)
 		os.Exit(1)
 	}
 }
