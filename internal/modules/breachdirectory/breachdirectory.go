@@ -81,8 +81,7 @@ func (bdc *breachDirectoryClient) Search(ctx context.Context, query string) (*mo
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d breach(es) for %s:", response.Found, query).Fprintln(bdc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d breach(es) for %s:\n", response.Found, query)
+	modules.Say(bdc.out, &buffer, "[+] Found %d breach(es) for %s:", response.Found, query)
 
 	for index, entry := range response.Result {
 		password := entry.Password
@@ -96,13 +95,9 @@ func (bdc *breachDirectoryClient) Search(ctx context.Context, query string) (*mo
 			}
 		}
 
-		theme.Greenf(":: %03d :: %-9s %s", index+1, "Password:", password).Fprintln(bdc.out)
-		theme.Greenf("          %-9s %s", "SHA1:", entry.Sha1).Fprintln(bdc.out)
-		theme.Greenf("          %-9s %s", "Source:", entry.Sources).Fprintln(bdc.out)
-
-		fmt.Fprintf(&buffer, ":: %03d :: %-9s %s\n", index+1, "Password:", password)
-		fmt.Fprintf(&buffer, "          %-9s %s\n", "SHA1:", entry.Sha1)
-		fmt.Fprintf(&buffer, "          %-9s %s\n", "Source:", entry.Sources)
+		modules.Say(bdc.out, &buffer, ":: %03d :: %-9s %s", index+1, "Password:", password)
+		modules.Say(bdc.out, &buffer, "          %-9s %s", "SHA1:", entry.Sha1)
+		modules.Say(bdc.out, &buffer, "          %-9s %s", "Source:", entry.Sources)
 	}
 
 	if err := bdc.fileWriter.Write(query, buffer.String()); err != nil {

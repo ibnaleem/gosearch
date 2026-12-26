@@ -53,8 +53,7 @@ func (pnc *proxyNovaClient) Search(ctx context.Context, query string) (*modules.
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d compromised passwords for %s (showing %d):", response.Count, query, len(response.Lines)).Fprintln(pnc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d compromised passwords for %s (showing %d):\n", response.Count, query, len(response.Lines))
+	modules.Say(pnc.out, &buffer, "[+] Found %d compromised passwords for %s (showing %d):", response.Count, query, len(response.Lines))
 
 	for index, entry := range response.Lines {
 		parts := strings.SplitN(entry, ":", 2)
@@ -62,11 +61,8 @@ func (pnc *proxyNovaClient) Search(ctx context.Context, query string) (*modules.
 			continue
 		}
 
-		theme.Greenf(":: %03d :: %-8s : %s", index+1, "Email", parts[0]).Fprintln(pnc.out)
-		theme.Greenf("          %-8s : %s", "Password", parts[1]).Fprintln(pnc.out)
-
-		fmt.Fprintf(&buffer, ":: %03d :: %-8s : %s\n", index+1, "Email", parts[0])
-		fmt.Fprintf(&buffer, "          %-8s : %s\n", "Password", parts[1])
+		modules.Say(pnc.out, &buffer, ":: %03d :: %-8s : %s", index+1, "Email", parts[0])
+		modules.Say(pnc.out, &buffer, "          %-8s : %s", "Password", parts[1])
 	}
 
 	if err := pnc.fileWriter.Write(query, buffer.String()); err != nil {

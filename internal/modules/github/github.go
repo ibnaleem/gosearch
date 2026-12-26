@@ -223,71 +223,53 @@ func (ghc *gitHubClient) searchUser(ctx context.Context, query string) (*gitHubU
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] GitHub username found: %s", query).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, "[+] GitHub username found: %s\n", query)
+	modules.Say(ghc.out, &buffer, "[+] GitHub username found: %s", query)
 
-	theme.Greenf(":: %03d :: %-16s : %s", 1, "Created at", response.CreatedAt).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, ":: %03d :: %-16s : %s\n", 1, "Created at", response.CreatedAt)
+	modules.Say(ghc.out, &buffer, ":: %03d :: %-16s : %s", 1, "Created at", response.CreatedAt)
 
-	theme.Greenf("          %-16s : %s", "Updated at", response.UpdatedAt).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, "          %-16s : %s\n", "Updated at", response.UpdatedAt)
+	modules.Say(ghc.out, &buffer, "          %-16s : %s", "Updated at", response.UpdatedAt)
 
 	if response.Name != "" {
-		theme.Greenf("          %-16s : %s", "Name", response.Name).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Name", response.Name)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Name", response.Name)
 	}
 
 	if response.Email != "" {
-		theme.Greenf("          %-16s : %s", "Email", response.Email).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Email", response.Email)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Email", response.Email)
 	}
 
 	if response.Location != "" {
-		theme.Greenf("          %-16s : %s", "Current location", response.Location).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Current location", response.Location)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Current location", response.Location)
 	}
 
 	if response.Bio != "" {
-		theme.Greenf("          %-16s : %s", "Bio", response.Bio).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Bio", response.Bio)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Bio", response.Bio)
 	}
 
 	if response.Company != "" {
-		theme.Greenf("          %-16s : %s", "Current company", response.Company).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Current company", response.Company)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Current company", response.Company)
 	}
 
 	if response.Blog != "" {
-		theme.Greenf("          %-16s : %s", "Blog", response.Blog).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Blog", response.Blog)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Blog", response.Blog)
 	}
 
 	if response.GravatarID != "" {
-		theme.Greenf("          %-16s : %s", "Gravatar ID", response.GravatarID).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Gravatar ID", response.GravatarID)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Gravatar ID", response.GravatarID)
 	}
 
 	if response.TwitterUsername != "" {
-		theme.Greenf("          %-16s : %s", "Twitter username", response.TwitterUsername).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Twitter username", response.TwitterUsername)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Twitter username", response.TwitterUsername)
 	}
 
 	if response.AvatarURL != "" {
-		theme.Greenf("          %-16s : %s", "Avatar URL", response.AvatarURL).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, "          %-16s : %s\n", "Avatar URL", response.AvatarURL)
+		modules.Say(ghc.out, &buffer, "          %-16s : %s", "Avatar URL", response.AvatarURL)
 	}
 
-	theme.Greenf("          %-16s : %d", "Public repos", response.PublicRepos).Fprintln(ghc.out)
-	theme.Greenf("          %-16s : %d", "Public gists", response.PublicGists).Fprintln(ghc.out)
-	theme.Greenf("          %-16s : %d", "Followers", response.Followers).Fprintln(ghc.out)
-	theme.Greenf("          %-16s : %d", "Following", response.Following).Fprintln(ghc.out)
-	theme.Greenf("          %-16s : %s", "Node ID", response.NodeID).Fprintln(ghc.out)
-
-	fmt.Fprintf(&buffer, "          %-16s : %d\n", "Public repos", response.PublicRepos)
-	fmt.Fprintf(&buffer, "          %-16s : %d\n", "Public gists", response.PublicGists)
-	fmt.Fprintf(&buffer, "          %-16s : %d\n", "Followers", response.Followers)
-	fmt.Fprintf(&buffer, "          %-16s : %d\n", "Following", response.Following)
-	fmt.Fprintf(&buffer, "          %-16s : %s\n", "Node ID", response.NodeID)
+	modules.Say(ghc.out, &buffer, "          %-16s : %d", "Public repos", response.PublicRepos)
+	modules.Say(ghc.out, &buffer, "          %-16s : %d", "Public gists", response.PublicGists)
+	modules.Say(ghc.out, &buffer, "          %-16s : %d", "Followers", response.Followers)
+	modules.Say(ghc.out, &buffer, "          %-16s : %d", "Following", response.Following)
+	modules.Say(ghc.out, &buffer, "          %-16s : %s", "Node ID", response.NodeID)
 
 	if err := ghc.fileWriter.Write(query, buffer.String()); err != nil {
 		theme.Redf("[!] Could not write output file: %v", err).Fprintln(ghc.out)
@@ -325,12 +307,10 @@ func (ghc *gitHubClient) searchSocialProfile(ctx context.Context, query string) 
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d social account(s):", len(response)).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d social account(s):\n", len(response))
+	modules.Say(ghc.out, &buffer, "[+] Found %d social account(s):", len(response))
 
 	for index, account := range response {
-		theme.Greenf(":: %03d :: %-10s : %s", index+1, account.Provider, account.URL).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, ":: %03d :: %-10s : %s\n", index+1, account.Provider, account.URL)
+		modules.Say(ghc.out, &buffer, ":: %03d :: %-10s : %s", index+1, account.Provider, account.URL)
 	}
 
 	if err := ghc.fileWriter.Write(query, buffer.String()); err != nil {
@@ -366,13 +346,11 @@ func (ghc *gitHubClient) searchSSHKeys(ctx context.Context, query string) ([]git
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d SSH key(s):", len(response)).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d SSH key(s):\n", len(response))
+	modules.Say(ghc.out, &buffer, "[+] Found %d SSH key(s):", len(response))
 
 	for index, key := range response {
 		keyType := strings.SplitN(key.Key, " ", 2)[0]
-		theme.Greenf(":: %03d :: %-10s : id %d", index+1, keyType, key.ID).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, ":: %03d :: %-10s : id %d\n", index+1, keyType, key.ID)
+		modules.Say(ghc.out, &buffer, ":: %03d :: %-10s : id %d", index+1, keyType, key.ID)
 	}
 
 	if err := ghc.fileWriter.Write(query, buffer.String()); err != nil {
@@ -408,8 +386,7 @@ func (ghc *gitHubClient) searchGPGKey(ctx context.Context, query string) ([]gitH
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d GPG key(s):", len(response)).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d GPG key(s):\n", len(response))
+	modules.Say(ghc.out, &buffer, "[+] Found %d GPG key(s):", len(response))
 
 	for index, key := range response {
 		info := key.KeyID
@@ -417,8 +394,7 @@ func (ghc *gitHubClient) searchGPGKey(ctx context.Context, query string) ([]gitH
 			info = fmt.Sprintf("%s (%s)", key.KeyID, key.Name)
 		}
 
-		theme.Greenf(":: %03d :: %-11s : %s", index+1, "Fingerprint", info).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, ":: %03d :: %-11s : %s\n", index+1, "Fingerprint", info)
+		modules.Say(ghc.out, &buffer, ":: %03d :: %-11s : %s", index+1, "Fingerprint", info)
 
 		for _, email := range key.Emails {
 			verified := ""
@@ -426,8 +402,7 @@ func (ghc *gitHubClient) searchGPGKey(ctx context.Context, query string) ([]gitH
 				verified = " (verified)"
 			}
 
-			theme.Greenf("          %-11s : %s%s", "Email", email.Email, verified).Fprintln(ghc.out)
-			fmt.Fprintf(&buffer, "          %-11s : %s%s\n", "Email", email.Email, verified)
+			modules.Say(ghc.out, &buffer, "          %-11s : %s%s", "Email", email.Email, verified)
 		}
 
 		if key.Revoked {
@@ -493,12 +468,10 @@ func (ghc *gitHubClient) searchMutualFollowers(ctx context.Context, query string
 		incomplete = " (incomplete, check stopped early)"
 	}
 
-	theme.Greenf("[+] Found %d mutual follower(s)%s%s:", len(mutualFollowers), scope, incomplete).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d mutual follower(s)%s%s:\n", len(mutualFollowers), scope, incomplete)
+	modules.Say(ghc.out, &buffer, "[+] Found %d mutual follower(s)%s%s:", len(mutualFollowers), scope, incomplete)
 
 	for index, follower := range mutualFollowers {
-		theme.Greenf(":: %03d :: %s", index+1, follower).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, ":: %03d :: %s\n", index+1, follower)
+		modules.Say(ghc.out, &buffer, ":: %03d :: %s", index+1, follower)
 	}
 
 	if err := ghc.fileWriter.Write(query, buffer.String()); err != nil {
@@ -615,13 +588,11 @@ func (ghc *gitHubClient) searchEmailFromCommits(ctx context.Context, query strin
 		incomplete = " (incomplete, lookup stopped early)"
 	}
 
-	theme.Greenf("[+] Found %d email(s) in public commits%s:", len(emails), incomplete).Fprintln(ghc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d email(s) in public commits%s:\n", len(emails), incomplete)
+	modules.Say(ghc.out, &buffer, "[+] Found %d email(s) in public commits%s:", len(emails), incomplete)
 
 	for index, email := range sortedEmails {
 		info := emails[email]
-		theme.Greenf(":: %03d :: %s", index+1, info).Fprintln(ghc.out)
-		fmt.Fprintf(&buffer, ":: %03d :: %s\n", index+1, info)
+		modules.Say(ghc.out, &buffer, ":: %03d :: %s", index+1, info)
 	}
 
 	if err := ghc.fileWriter.Write(query, buffer.String()); err != nil {

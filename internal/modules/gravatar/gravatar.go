@@ -77,46 +77,33 @@ func (gc *gravatarClient) Search(ctx context.Context, query string) (*modules.Re
 	var buffer strings.Builder
 
 	for index, entry := range response.Entry {
-		theme.Greenf("[+] Gravatar username found: %s", entry.Username).Fprintln(gc.out)
-		fmt.Fprintf(&buffer, "[+] Gravatar username found: %s\n", entry.Username)
+		modules.Say(gc.out, &buffer, "[+] Gravatar username found: %s", entry.Username)
 
 		if entry.DisplayName != "" {
-			theme.Greenf(":: %03d :: %-18s : %s", index+1, "Display name", entry.DisplayName).Fprintln(gc.out)
-			fmt.Fprintf(&buffer, ":: %03d :: %-18s : %s\n", index+1, "Display name", entry.DisplayName)
+			modules.Say(gc.out, &buffer, ":: %03d :: %-18s : %s", index+1, "Display name", entry.DisplayName)
 		}
 
 		if entry.PreferredUsername != "" && entry.Username != entry.PreferredUsername {
-			theme.Greenf("          %-18s : %s", "Preferred username", entry.PreferredUsername).Fprintln(gc.out)
-			fmt.Fprintf(&buffer, "          %-18s : %s\n", "Preferred username", entry.PreferredUsername)
+			modules.Say(gc.out, &buffer, "          %-18s : %s", "Preferred username", entry.PreferredUsername)
 		}
 
 		if entry.AboutMe != "" {
-			theme.Greenf("          %-18s : %s", "About Me", entry.AboutMe).Fprintln(gc.out)
-			fmt.Fprintf(&buffer, "          %-18s : %s\n", "About Me", entry.AboutMe)
+			modules.Say(gc.out, &buffer, "          %-18s : %s", "About Me", entry.AboutMe)
 		}
 
 		if len(entry.Emails) == 0 {
-			theme.Greenf("          %-18s : %s", "SHA256 Email Hash", entry.EmailHash).Fprintln(gc.out)
-			theme.Green("          Hashcat command to crack this hash:").Fprintln(gc.out)
-			theme.Greenf("          hashcat -m 1400 -a 0 %s facebook-firstnames.txt -r rules/MISC/emails-combined.rule --bitmap-max 28", entry.EmailHash).Fprintln(gc.out)
-			theme.Green("          Hashcat rules can be found @ https://github.com/ibnaleem/rules").Fprintln(gc.out)
-			theme.Green("          Wordlists can be found @ https://weakpass.com/wordlists?name=name").Fprintln(gc.out)
-			theme.Green("          You could also submit this hash to Hashmob.net if you cannot crack it").Fprintln(gc.out)
-
-			fmt.Fprintf(&buffer, "          %-18s : %s\n", "SHA256 Email Hash", entry.EmailHash)
-			fmt.Fprintf(&buffer, "          Hashcat command to crack this hash:\n")
-			fmt.Fprintf(&buffer, "          hashcat -m 1400 -a 0 %s facebook-firstnames.txt -r rules/MISC/emails-combined.rule --bitmap-max 28\n", entry.EmailHash)
-			fmt.Fprintf(&buffer, "          Hashcat rules can be found @ https://github.com/ibnaleem/rules\n")
-			fmt.Fprintf(&buffer, "          Wordlists can be found @ https://weakpass.com/wordlists?name=name\n")
-			fmt.Fprintf(&buffer, "          You could also submit this hash to Hashmob.net if you cannot crack it\n")
+			modules.Say(gc.out, &buffer, "          %-18s : %s", "SHA256 Email Hash", entry.EmailHash)
+			modules.Say(gc.out, &buffer, "          Hashcat command to crack this hash:")
+			modules.Say(gc.out, &buffer, "          hashcat -m 1400 -a 0 %s facebook-firstnames.txt -r rules/MISC/emails-combined.rule --bitmap-max 28", entry.EmailHash)
+			modules.Say(gc.out, &buffer, "          Hashcat rules can be found @ https://github.com/ibnaleem/rules")
+			modules.Say(gc.out, &buffer, "          Wordlists can be found @ https://weakpass.com/wordlists?name=name")
+			modules.Say(gc.out, &buffer, "          You could also submit this hash to Hashmob.net if you cannot crack it")
 		}
 
 		if len(entry.Emails) > 0 {
-			theme.Greenf("[+] Email(s) found for %s:", entry.Username).Fprintln(gc.out)
-			fmt.Fprintf(&buffer, "[+] Email(s) found for %s:\n", entry.Username)
+			modules.Say(gc.out, &buffer, "[+] Email(s) found for %s:", entry.Username)
 			for _, email := range entry.Emails {
-				theme.Greenf("          %s", email.Email).Fprintln(gc.out)
-				fmt.Fprintf(&buffer, "          %s\n", email.Email)
+				modules.Say(gc.out, &buffer, "          %s", email.Email)
 			}
 		}
 
@@ -124,16 +111,11 @@ func (gc *gravatarClient) Search(ctx context.Context, query string) (*modules.Re
 			continue
 		}
 
-		theme.Greenf("[+] Account(s) found for %s:", entry.Username).Fprintln(gc.out)
-		fmt.Fprintf(&buffer, "[+] Account(s) found for %s:\n", entry.Username)
+		modules.Say(gc.out, &buffer, "[+] Account(s) found for %s:", entry.Username)
 		for _, account := range entry.Accounts {
-			theme.Greenf("          %-11s : %s", "Platform", account.Name).Fprintln(gc.out)
-			theme.Greenf("          %-11s : %s", "Account URL", account.URL).Fprintln(gc.out)
-			theme.Greenf("          %-11s : %s", "Username", account.Username).Fprintln(gc.out)
-
-			fmt.Fprintf(&buffer, "          %-11s : %s\n", "Platform", account.Name)
-			fmt.Fprintf(&buffer, "          %-11s : %s\n", "Account URL", account.URL)
-			fmt.Fprintf(&buffer, "          %-11s : %s\n", "Username", account.Username)
+			modules.Say(gc.out, &buffer, "          %-11s : %s", "Platform", account.Name)
+			modules.Say(gc.out, &buffer, "          %-11s : %s", "Account URL", account.URL)
+			modules.Say(gc.out, &buffer, "          %-11s : %s", "Username", account.Username)
 		}
 	}
 
