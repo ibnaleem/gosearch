@@ -65,6 +65,7 @@ Some sources read an API key from an environment variable. Without one, GoSearch
 
 | Variable | Source |
 | --- | --- |
+| `GITHUB_TOKEN` | GitHub token. Raises the GitHub API limit from 60 to 5,000 requests an hour |
 | `LEAKCHECK_API_KEY` | [LeakCheck](https://leakcheck.io) Pro API. Without it, the free public API is used |
 | `DARKEYE_HIBR_API_KEY` | [HaveIBeenRansom](https://haveibeenransom.com) API token. Searches the username and common emails for ransomware and breach listings |
 | `DARKEYE_BREACHHOUSE_API_KEY` | [Breach House](https://breach.house) API token. Searches common emails for ransomware, breach, lead and stealer listings |
