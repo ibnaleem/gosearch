@@ -72,10 +72,6 @@ func (hrc *hudsonRockClient) Search(ctx context.Context, query string) (*modules
 	fmt.Fprintf(&buffer, "[+] Found %d info-stealer infection(s) for %s:\n", len(response.Stealers), query)
 
 	for index, entry := range response.Stealers {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
 		theme.Greenf(":: %03d :: %-18s : %s", index+1, "Stealer Family", entry.StealerFamily).Fprintln(hrc.out)
 		theme.Greenf("          %-18s : %s", "Date Compromised", entry.DateCompromised).Fprintln(hrc.out)
 		theme.Greenf("          %-18s : %s", "Computer Name", entry.ComputerName).Fprintln(hrc.out)
