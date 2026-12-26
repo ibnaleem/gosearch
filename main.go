@@ -153,6 +153,12 @@ func main() {
 		}
 	}
 
+	fileWriter := file.NewFileWriter(options.outputPath)
+	if err := fileWriter.CheckWritable(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: can't save results to %q: %v\n", options.outputPath, err)
+		os.Exit(1)
+	}
+
 	screen.Clear()
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintf(os.Stderr, "warning: could not load .env: %v\n", err)
@@ -161,7 +167,6 @@ func main() {
 	fmt.Print(config.ASCII)
 	fmt.Println(config.VERSION)
 	fmt.Println(config.SEPERATOR)
-	fileWriter := file.NewFileWriter(options.outputPath)
 	hashCracker := weakpass.NewHashCracker()
 	leakcheckAPIKey := os.Getenv("LEAKCHECK_API_KEY")
 	darkEyeHIBRAPIKey := os.Getenv("DARKEYE_HIBR_API_KEY")
