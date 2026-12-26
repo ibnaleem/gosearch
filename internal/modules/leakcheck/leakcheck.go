@@ -173,18 +173,15 @@ func (lc *leakcheckClient) searchPublic(ctx context.Context, term, fileKey strin
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d leak(s) for %s:", response.Found, term).Fprintln(lc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d leak(s) for %s:\n", response.Found, term)
+	modules.Say(lc.out, &buffer, "[+] Found %d leak(s) for %s:", response.Found, term)
 
 	if len(response.Fields) > 0 {
 		exposed := strings.Join(response.Fields, ", ")
-		theme.Greenf("          %-9s %s", "Exposed:", exposed).Fprintln(lc.out)
-		fmt.Fprintf(&buffer, "          %-9s %s\n", "Exposed:", exposed)
+		modules.Say(lc.out, &buffer, "          %-9s %s", "Exposed:", exposed)
 	}
 
 	for index, source := range response.Sources {
-		theme.Greenf(":: %03d :: %-9s %s (%s)", index+1, "Source:", source.Name, source.Date).Fprintln(lc.out)
-		fmt.Fprintf(&buffer, ":: %03d :: %-9s %s (%s)\n", index+1, "Source:", source.Name, source.Date)
+		modules.Say(lc.out, &buffer, ":: %03d :: %-9s %s (%s)", index+1, "Source:", source.Name, source.Date)
 	}
 
 	if err := lc.fileWriter.Write(fileKey, buffer.String()); err != nil {
@@ -220,8 +217,7 @@ func (lc *leakcheckClient) searchPro(ctx context.Context, term, fileKey string) 
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d leak(s) for %s:", response.Found, term).Fprintln(lc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d leak(s) for %s:\n", response.Found, term)
+	modules.Say(lc.out, &buffer, "[+] Found %d leak(s) for %s:", response.Found, term)
 
 	for index, row := range response.Result {
 		password := row.Password
@@ -251,15 +247,13 @@ func (lc *leakcheckClient) writeProRow(buffer *strings.Builder, n int, row proRo
 		source = fmt.Sprintf("%s (%s)", row.Source.Name, row.Source.BreachDate)
 	}
 
-	theme.Greenf(":: %03d :: %-9s %s", n, "Source:", source).Fprintln(lc.out)
-	fmt.Fprintf(buffer, ":: %03d :: %-9s %s\n", n, "Source:", source)
+	modules.Say(lc.out, buffer, ":: %03d :: %-9s %s", n, "Source:", source)
 
 	line := func(label, value string) {
 		if value == "" {
 			return
 		}
-		theme.Greenf("          %-9s %s", label, value).Fprintln(lc.out)
-		fmt.Fprintf(buffer, "          %-9s %s\n", label, value)
+		modules.Say(lc.out, buffer, "          %-9s %s", label, value)
 	}
 
 	line("Email:", row.Email)
