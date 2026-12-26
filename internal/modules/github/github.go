@@ -93,6 +93,13 @@ type gitHubPushPayload struct {
 
 type gitHubCommitResponse struct {
 	Commit gitHubCommitDetail `json:"commit"`
+	Author gitHubCommitUser   `json:"author"`
+}
+
+// gitHubCommitUser is the account GitHub linked the commit to. Login is empty
+// when the author email belongs to no account.
+type gitHubCommitUser struct {
+	Login string `json:"login"`
 }
 
 type gitHubCommitDetail struct {
@@ -549,7 +556,7 @@ func (ghc *gitHubClient) searchEmailFromCommits(ctx context.Context, query strin
 
 	var lookupErr error
 
-	emails := make(map[string]string)
+	emails := make(map[string]string) // email -> its result line
 	for _, event := range events {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -567,12 +574,25 @@ func (ghc *gitHubClient) searchEmailFromCommits(ctx context.Context, query strin
 			break
 		}
 
+		// the pusher is not always the author, so skip commits by someone else
+		linkedLogin := commit.Author.Login
+		if linkedLogin != "" && !strings.EqualFold(linkedLogin, query) {
+			continue
+		}
+
 		author := commit.Commit.Author
 		if author.Email == "" || strings.Contains(author.Email, "noreply.github.com") {
 			continue
 		}
 
-		emails[author.Email] = author.Name
+		info := author.Email
+		if author.Name != "" {
+			info += fmt.Sprintf(" (%s)", author.Name)
+		}
+		if linkedLogin == "" {
+			info += " [not linked to a GitHub account]"
+		}
+		emails[author.Email] = info
 	}
 
 	if len(emails) == 0 {
@@ -601,11 +621,7 @@ func (ghc *gitHubClient) searchEmailFromCommits(ctx context.Context, query strin
 	fmt.Fprintf(&buffer, "[+] Found %d email(s) in public commits%s:\n", len(emails), incomplete)
 
 	for index, email := range sortedEmails {
-		info := email
-		if name := emails[email]; name != "" {
-			info = fmt.Sprintf("%s (%s)", email, name)
-		}
-
+		info := emails[email]
 		theme.Greenf(":: %03d :: %s", index+1, info).Fprintln(ghc.out)
 		fmt.Fprintf(&buffer, ":: %03d :: %s\n", index+1, info)
 	}
