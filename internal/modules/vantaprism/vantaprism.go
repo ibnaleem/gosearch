@@ -96,25 +96,17 @@ func (vpc *vantaPrismClient) Search(ctx context.Context, query string) (*modules
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %s info-stealer infection(s) for %s:", count, query).Fprintln(vpc.out)
-	fmt.Fprintf(&buffer, "[+] Found %s info-stealer infection(s) for %s:\n", count, query)
+	modules.Say(vpc.out, &buffer, "[+] Found %s info-stealer infection(s) for %s:", count, query)
 
 	for index, entry := range machines {
-		lines := []string{
-			fmt.Sprintf(":: %03d :: %-18s : %s", index+1, "Stealer Family", cmp.Or(entry.StealerFamily, "Unknown")),
-			fmt.Sprintf("          %-18s : %s", "Date Compromised", cmp.Or(entry.DateCompromised, "Unknown")),
-			fmt.Sprintf("          %-18s : %s", "Operating System", cmp.Or(entry.OperatingSystem, "Unknown")),
-			fmt.Sprintf("          %-18s : %s", "Country", cmp.Or(entry.Country, "Unknown")),
-			fmt.Sprintf("          %-18s : %s", "IP", cmp.Or(entry.IP, "Unknown")),
-			fmt.Sprintf("          %-18s : %d", "Saved Logins", entry.Credentials),
-			fmt.Sprintf("          %-18s : %d", "Services", entry.Services),
-			fmt.Sprintf("          %-18s : %s", "Top Logins", cmp.Or(strings.Join(entry.TopLogins, ", "), "Unknown")),
-		}
-
-		for _, line := range lines {
-			theme.Greenf("%s", line).Fprintln(vpc.out)
-			fmt.Fprintln(&buffer, line)
-		}
+		modules.Say(vpc.out, &buffer, ":: %03d :: %-18s : %s", index+1, "Stealer Family", cmp.Or(entry.StealerFamily, "Unknown"))
+		modules.Say(vpc.out, &buffer, "          %-18s : %s", "Date Compromised", cmp.Or(entry.DateCompromised, "Unknown"))
+		modules.Say(vpc.out, &buffer, "          %-18s : %s", "Operating System", cmp.Or(entry.OperatingSystem, "Unknown"))
+		modules.Say(vpc.out, &buffer, "          %-18s : %s", "Country", cmp.Or(entry.Country, "Unknown"))
+		modules.Say(vpc.out, &buffer, "          %-18s : %s", "IP", cmp.Or(entry.IP, "Unknown"))
+		modules.Say(vpc.out, &buffer, "          %-18s : %d", "Saved Logins", entry.Credentials)
+		modules.Say(vpc.out, &buffer, "          %-18s : %d", "Services", entry.Services)
+		modules.Say(vpc.out, &buffer, "          %-18s : %s", "Top Logins", cmp.Or(strings.Join(entry.TopLogins, ", "), "Unknown"))
 	}
 
 	if err := vpc.fileWriter.Write(query, buffer.String()); err != nil {
