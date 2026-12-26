@@ -24,7 +24,7 @@ const sitesTimeout = 15 * time.Second
 // the current list, so installed versions get site updates, and falls back to
 // data.json in the current directory, then to builtIn, the copy in the binary.
 func LoadSites(ctx context.Context, out io.Writer, builtIn []byte) ([]website, error) {
-	return loadSites(ctx, out, config.NewHTTPClient(), builtIn)
+	return loadSites(ctx, out, config.NewPublicHTTPClient(), builtIn)
 }
 
 func loadSites(ctx context.Context, out io.Writer, httpClient *http.Client, builtIn []byte) ([]website, error) {
