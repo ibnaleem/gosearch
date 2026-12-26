@@ -5,11 +5,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ibnaleem/gosearch/internal/config"
+	"github.com/ibnaleem/gosearch/internal/file"
 )
 
 func TestSearchSiteKeepsPartialResultsOnCancel(t *testing.T) {
@@ -92,5 +94,21 @@ func TestSearchSiteSkipsEmptySiteList(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Fatalf("output = %q, want nothing printed for an empty site list", out.String())
+	}
+}
+
+func TestSearchLeavesNoEmptyFileOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	dir := t.TempDir()
+	var out bytes.Buffer
+	sites := []website{{Name: "site", BaseURL: "https://example.com/{}", ErrorType: "status_code"}}
+	if _, err := NewSearchClient(&out, file.NewFileWriter(dir), sites, true).Search(ctx, "john"); err != nil {
+		t.Fatal(err)
+	}
+
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("files = %v, err = %v, want none: an empty file means nothing was found", files, err)
 	}
 }
