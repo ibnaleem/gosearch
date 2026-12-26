@@ -89,10 +89,8 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 		theme.Yellow("[!] No LEAKCHECK_API_KEY set; defaulting to the free LeakCheck public API.").Fprintln(lc.out)
 	}
 
-	total, err := lc.lookup(ctx, query, query)
-	if err != nil {
-		return nil, err
-	}
+	// the API rejects short usernames, but can still have leaks for their emails
+	total, lookupErr := lc.lookup(ctx, query, query)
 
 	emails := modules.CommonEmails(query)
 
@@ -102,26 +100,30 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 		theme.Greenf(":: %s", email).Fprintln(lc.out)
 	}
 
-	summary := "%d leak(s) found"
 	for _, email := range emails {
 		found, err := lc.lookup(ctx, email, query)
 		if err != nil {
-			if total == 0 {
-				return nil, err
-			}
-
 			// a rate limit or timeout would fail the remaining lookups too
-			theme.Redf("[!] %v", err).Fprintln(lc.out)
-			summary += " (incomplete, lookup stopped early)"
+			lookupErr = errors.Join(lookupErr, err)
 			break
 		}
 
 		total += found
 	}
 
+	summary := fmt.Sprintf("%d leak(s) found", total)
+	if lookupErr != nil {
+		if total == 0 {
+			return nil, lookupErr
+		}
+
+		theme.Redf("[!] %v", lookupErr).Fprintln(lc.out)
+		summary += " (incomplete, not every lookup worked)"
+	}
+
 	return &modules.Result{
 		Module:  lc.Name(),
-		Summary: fmt.Sprintf(summary, total),
+		Summary: summary,
 	}, nil
 }
 

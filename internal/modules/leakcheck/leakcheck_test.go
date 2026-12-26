@@ -48,7 +48,7 @@ func TestSearchKeepsLeaksFoundBeforeAFailedLookup(t *testing.T) {
 		first       string
 		wantSummary string // empty means Search returns the error
 	}{
-		{"leaks found", `{"success":true,"found":5}`, "5 leak(s) found (incomplete, lookup stopped early)"},
+		{"leaks found", `{"success":true,"found":5}`, "5 leak(s) found (incomplete, not every lookup worked)"},
 		{"nothing found", `{"success":false,"error":"Not found"}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,6 +91,29 @@ func TestSearchKeepsLeaksFoundBeforeAFailedLookup(t *testing.T) {
 				t.Errorf("output = %q, want the lookup error", out.String())
 			}
 		})
+	}
+}
+
+func TestSearchChecksEmailsWhenTheUsernameIsRejected(t *testing.T) {
+	calls := 0
+	lc := &leakcheckClient{
+		fileWriter: file.NewFileWriter(t.TempDir()),
+		out:        io.Discard,
+		httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				return respond(http.StatusOK, `{"success":false,"error":"Enter at least 3 characters to search"}`), nil
+			}
+			return respond(http.StatusOK, `{"success":true,"found":2}`), nil
+		})},
+	}
+
+	result, err := lc.Search(context.Background(), "ab")
+	if err != nil {
+		t.Fatalf("Search err = %v, want the email leaks", err)
+	}
+	if want := "10 leak(s) found (incomplete, not every lookup worked)"; result.Summary != want {
+		t.Errorf("summary = %q, want %q", result.Summary, want)
 	}
 }
 
