@@ -17,9 +17,12 @@ import (
 	"github.com/ibnaleem/gosearch/internal/theme"
 )
 
-// maxDrainBytes bounds how much of an unread response body is discarded to keep
-// its connection alive; anything longer just costs the connection
-const maxDrainBytes = 64 << 10
+// pageSize is the most entries GitHub returns per page
+const pageSize = 100
+
+// maxFollowingPages caps the requests one mutual follower check can take from
+// the 60 an hour GitHub allows without a token
+const maxFollowingPages = 10
 
 type gitHubClient struct {
 	fileWriter *file.FileWriter
@@ -459,14 +462,14 @@ func (ghc *gitHubClient) searchMutualFollowers(ctx context.Context, query string
 
 	// a failed check is returned to Search, which reports it; only an empty
 	// list from a check that completed means there are no mutual followers
-	// only the first page of followers is checked, since each one costs a
-	// request against GitHub's rate limit; say so when that isn't all of them
+	// only the first page of followers is checked; say so when that isn't all
+	// of them
 	scope := ""
 	if totalFollowers > len(followers) {
 		scope = fmt.Sprintf(" among the first %d of %d followers", len(followers), totalFollowers)
 	}
 
-	mutualFollowers, checkErr := ghc.buildMutualFollowersRequest(ctx, query, followers)
+	mutualFollowers, checkErr := ghc.findMutualFollowers(ctx, query, followers)
 	if len(mutualFollowers) == 0 {
 		if checkErr != nil {
 			return nil, checkErr
@@ -499,7 +502,7 @@ func (ghc *gitHubClient) searchMutualFollowers(ctx context.Context, query string
 }
 
 func (ghc *gitHubClient) buildFollowersRequest(ctx context.Context, query string) ([]gitHubFollowersResponse, error) {
-	endpoint := fmt.Sprintf("https://api.github.com/users/%s/followers?per_page=100", url.PathEscape(query))
+	endpoint := fmt.Sprintf("https://api.github.com/users/%s/followers?per_page=%d", url.PathEscape(query), pageSize)
 
 	response, err := modules.FetchJSON[[]gitHubFollowersResponse](ctx, ghc.httpClient, endpoint, ghc.headers())
 	if err != nil {
@@ -509,48 +512,31 @@ func (ghc *gitHubClient) buildFollowersRequest(ctx context.Context, query string
 	return *response, nil
 }
 
-func (ghc *gitHubClient) buildMutualFollowersRequest(ctx context.Context, query string, param []gitHubFollowersResponse) ([]string, error) {
+// findMutualFollowers returns the followers that query follows back. It reads the
+// following list a page at a time and stops once every follower is matched.
+func (ghc *gitHubClient) findMutualFollowers(ctx context.Context, query string, followers []gitHubFollowersResponse) ([]string, error) {
 	var mutualFollowers []string
 
-	for _, follower := range param {
-		if err := ctx.Err(); err != nil {
-			return mutualFollowers, err
-		}
+	for page := 1; page <= maxFollowingPages; page++ {
+		endpoint := fmt.Sprintf("https://api.github.com/users/%s/following?per_page=%d&page=%d", url.PathEscape(query), pageSize, page)
 
-		endpoint := fmt.Sprintf("https://api.github.com/users/%s/following/%s", url.PathEscape(query), url.PathEscape(follower.Login))
-
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		following, err := modules.FetchJSON[[]gitHubFollowersResponse](ctx, ghc.httpClient, endpoint, ghc.headers())
 		if err != nil {
-			return nil, fmt.Errorf("%s(buildMutualFollowersRequest): create request: %w", ghc.Name(), err)
+			return mutualFollowers, fmt.Errorf("%s(findMutualFollowers): %w", ghc.Name(), err)
 		}
 
-		if token := os.Getenv("GITHUB_TOKEN"); token != "" {
-			request.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+		for _, account := range *following {
+			if slices.Contains(followers, account) {
+				mutualFollowers = append(mutualFollowers, account.Login)
+			}
 		}
 
-		request.Header.Set("User-Agent", config.DefaultUserAgent)
-		request.Header.Set("Accept", "application/vnd.github+json")
-
-		response, err := ghc.httpClient.Do(request)
-		if err != nil {
-			return mutualFollowers, fmt.Errorf("%s(buildMutualFollowersRequest): send request: %w", ghc.Name(), err)
-		}
-
-		// read the small 404 body to EOF so the next check reuses this connection
-		io.Copy(io.Discard, io.LimitReader(response.Body, maxDrainBytes))
-		response.Body.Close()
-
-		switch response.StatusCode {
-		case http.StatusNoContent: // HTTP 204 - following back
-			mutualFollowers = append(mutualFollowers, follower.Login)
-
-		case http.StatusNotFound: // HTTP 404 - not following back
-		default:
-			return mutualFollowers, fmt.Errorf("%s(buildMutualFollowersRequest): checking %s: GitHub API returned %d — unauthenticated requests are limited to 60 req/hour; set GITHUB_TOKEN for 5,000 req/hour", ghc.Name(), follower.Login, response.StatusCode)
+		if len(*following) < pageSize || len(mutualFollowers) == len(followers) {
+			return mutualFollowers, nil
 		}
 	}
 
-	return mutualFollowers, nil
+	return mutualFollowers, fmt.Errorf("%s(findMutualFollowers): only the first %d followed accounts were checked", ghc.Name(), maxFollowingPages*pageSize)
 }
 
 func (ghc *gitHubClient) searchEmailFromCommits(ctx context.Context, query string) (map[string]string, error) {
