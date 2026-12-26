@@ -23,8 +23,8 @@ func crackerReturning(status int, body string) *HashCracker {
 }
 
 func TestCrackHashUncheckedLookupReturnsError(t *testing.T) {
-	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
-		got, err := crackerReturning(status, "").CrackHash(context.Background(), "abc")
+	for _, status := range []int{http.StatusNotModified, http.StatusForbidden, http.StatusTooManyRequests} {
+		got, err := crackerReturning(status, `{"pass":"x"}`).CrackHash(context.Background(), "abc")
 		if err == nil || !strings.HasPrefix(err.Error(), "weakpass: ") {
 			t.Errorf("HTTP %d: err = %v, want a weakpass error", status, err)
 		}

@@ -83,7 +83,7 @@ func FetchJSON[T any](ctx context.Context, httpClient *http.Client, endpoint str
 	case status == http.StatusForbidden:
 		return nil, errors.New("access denied (HTTP 403)")
 
-	case status >= 400:
+	case status >= 300: // redirects are already followed, so a 3xx here has no answer
 		return nil, fmt.Errorf("unexpected status %d", status)
 	}
 
