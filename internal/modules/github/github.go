@@ -182,7 +182,7 @@ func (ghc *gitHubClient) Search(ctx context.Context, query string) (*modules.Res
 		return nil, err
 	}
 
-	mutualFollowers, err := ghc.searchMutualFollowers(ctx, query, user.Followers)
+	mutualFollowers, err := ghc.searchMutualFollowers(ctx, query, user.Followers, user.Following)
 	if err := optional("mutual followers", err); err != nil {
 		return nil, err
 	}
@@ -454,7 +454,7 @@ func (ghc *gitHubClient) buildGPGKeyRequest(ctx context.Context, query string) (
 	return *response, nil
 }
 
-func (ghc *gitHubClient) searchMutualFollowers(ctx context.Context, query string, totalFollowers int) ([]string, error) {
+func (ghc *gitHubClient) searchMutualFollowers(ctx context.Context, query string, totalFollowers, totalFollowing int) ([]string, error) {
 	theme.Cyanf("[*] Searching %s on Github for mutual followers...", query).Fprintln(ghc.out)
 
 	followers, err := ghc.buildFollowersRequest(ctx, query)
@@ -476,7 +476,7 @@ func (ghc *gitHubClient) searchMutualFollowers(ctx context.Context, query string
 		scope = fmt.Sprintf(" among the first %d of %d followers", len(followers), totalFollowers)
 	}
 
-	mutualFollowers, checkErr := ghc.findMutualFollowers(ctx, query, followers)
+	mutualFollowers, checkErr := ghc.findMutualFollowers(ctx, query, followers, totalFollowing)
 	if len(mutualFollowers) == 0 {
 		if checkErr != nil {
 			return nil, checkErr
@@ -521,7 +521,7 @@ func (ghc *gitHubClient) buildFollowersRequest(ctx context.Context, query string
 
 // findMutualFollowers returns the followers that query follows back. It reads the
 // following list a page at a time and stops once every follower is matched.
-func (ghc *gitHubClient) findMutualFollowers(ctx context.Context, query string, followers []gitHubFollowersResponse) ([]string, error) {
+func (ghc *gitHubClient) findMutualFollowers(ctx context.Context, query string, followers []gitHubFollowersResponse, totalFollowing int) ([]string, error) {
 	var mutualFollowers []string
 
 	for page := 1; page <= maxFollowingPages; page++ {
@@ -538,7 +538,8 @@ func (ghc *gitHubClient) findMutualFollowers(ctx context.Context, query string, 
 			}
 		}
 
-		if len(*following) < pageSize || len(mutualFollowers) == len(followers) {
+		isLastPage := len(*following) < pageSize || page*pageSize >= totalFollowing
+		if isLastPage || len(mutualFollowers) == len(followers) {
 			return mutualFollowers, nil
 		}
 	}

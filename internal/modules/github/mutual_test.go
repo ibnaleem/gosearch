@@ -42,27 +42,31 @@ func TestFindMutualFollowers(t *testing.T) {
 
 	for _, tc := range []struct {
 		name         string
+		following    int // accounts the user follows
 		page         func(n string) ([]gitHubFollowersResponse, error)
 		want         []string
 		wantRequests int
 		wantErr      bool
 	}{
-		{"follows pagination", func(n string) ([]gitHubFollowersResponse, error) {
+		{"follows pagination", pageSize + 1, func(n string) ([]gitHubFollowersResponse, error) {
 			if n == "1" {
 				return fullPage("alice"), nil
 			}
 			return []gitHubFollowersResponse{{Login: "carol"}}, nil
 		}, []string{"alice"}, 2, false},
-		{"stops when every follower matched", func(string) ([]gitHubFollowersResponse, error) {
+		{"stops when every follower matched", 2 * pageSize, func(string) ([]gitHubFollowersResponse, error) {
 			return fullPage("alice", "bob"), nil
 		}, []string{"alice", "bob"}, 1, false},
-		{"keeps matches found before a failure", func(n string) ([]gitHubFollowersResponse, error) {
+		{"keeps matches found before a failure", 2 * pageSize, func(n string) ([]gitHubFollowersResponse, error) {
 			if n == "1" {
 				return fullPage("alice"), nil
 			}
 			return nil, boom
 		}, []string{"alice"}, 2, true},
-		{"reports a list longer than the cap", func(string) ([]gitHubFollowersResponse, error) {
+		{"completes a list that ends on the last allowed page", maxFollowingPages * pageSize, func(string) ([]gitHubFollowersResponse, error) {
+			return fullPage(), nil
+		}, nil, maxFollowingPages, false},
+		{"reports a list longer than the cap", maxFollowingPages*pageSize + 1, func(string) ([]gitHubFollowersResponse, error) {
 			return fullPage(), nil
 		}, nil, maxFollowingPages, true},
 	} {
@@ -77,7 +81,7 @@ func TestFindMutualFollowers(t *testing.T) {
 				return respondJSON(t, page), nil
 			})}}
 
-			got, err := ghc.findMutualFollowers(context.Background(), "someone", []gitHubFollowersResponse{{Login: "alice"}, {Login: "bob"}})
+			got, err := ghc.findMutualFollowers(context.Background(), "someone", []gitHubFollowersResponse{{Login: "alice"}, {Login: "bob"}}, tc.following)
 
 			if (err != nil) != tc.wantErr {
 				t.Errorf("err = %v, want error %v", err, tc.wantErr)
