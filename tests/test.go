@@ -197,11 +197,31 @@ func saveBody(url string, followRedirects bool) error {
 	return nil
 }
 
+// errorStatusVerdict says what GoSearch does with an error status, which it
+// decides on without reading the body. It is empty for other statuses.
+func errorStatusVerdict(status int) string {
+	switch {
+	case status < http.StatusBadRequest:
+		return ""
+	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return "GoSearch counts this status as a site it could not check, unless errorCode is set to it."
+	case status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
+		return "GoSearch counts this status as a site it could not check. Try again later."
+	default:
+		return "GoSearch already treats this status as not found, so no error message is needed."
+	}
+}
+
 func checkErrorMessage(url, errorMsg string) error {
 	fmt.Println(Yellow+"[*] Testing error message:", errorMsg+Reset)
 
 	res := request(url, true)
 	defer res.Body.Close()
+
+	if verdict := errorStatusVerdict(res.StatusCode); verdict != "" {
+		fmt.Println(Yellow + "[*] " + verdict + Reset)
+		return nil
+	}
 
 	body, err := readBody(res)
 	if err != nil {

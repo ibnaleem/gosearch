@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -24,5 +25,20 @@ func TestSaveBodyKeepsErrorResponses(t *testing.T) {
 	}
 	if string(body) != "no such user\n" {
 		t.Fatalf("saved body = %q, want the 404 page", body)
+	}
+}
+
+func TestErrorStatusVerdict(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusOK:                 "",
+		http.StatusNotFound:           "already treats this status as not found",
+		http.StatusForbidden:          "unless errorCode is set to it",
+		http.StatusTooManyRequests:    "Try again later",
+		http.StatusServiceUnavailable: "Try again later",
+	} {
+		got := errorStatusVerdict(status)
+		if (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("HTTP %d: verdict = %q, want %q", status, got, want)
+		}
 	}
 }
