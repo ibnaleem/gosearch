@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -31,6 +32,11 @@ import (
 	"github.com/inancgumus/screen"
 	"github.com/joho/godotenv"
 )
+
+// builtInSites is the site list used when it can't be downloaded
+//
+//go:embed data.json
+var builtInSites []byte
 
 type cliOptions struct {
 	username              string
@@ -161,6 +167,12 @@ func main() {
 	fmt.Print(config.ASCII)
 	fmt.Println(config.VERSION)
 	fmt.Println(config.SEPERATOR)
+	sites, err := search.LoadSites(context.Background(), os.Stdout, builtInSites)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+
 	fileWriter := file.NewFileWriter(options.outputPath)
 	hashCracker := weakpass.NewHashCracker()
 	leakcheckAPIKey := os.Getenv("LEAKCHECK_API_KEY")
@@ -183,7 +195,7 @@ func main() {
 			return darkeye.NewDarkEyeClient(w, fileWriter, darkEyeHIBRAPIKey, darkEyeBreachHouseAPIKey)
 		},
 		func(w io.Writer) modules.Module {
-			return search.NewSearchClient(w, fileWriter, options.noFalsePositive)
+			return search.NewSearchClient(w, fileWriter, sites, options.noFalsePositive)
 		},
 	}
 

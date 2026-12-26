@@ -202,7 +202,7 @@ func TestSearchSiteCountsUnexpectedRedirectAsUnchecked(t *testing.T) {
 	if want := []string{server.URL + "/present/john"}; !slices.Equal(found, want) {
 		t.Fatalf("found = %v, want %v", found, want)
 	}
-	if !strings.Contains(out.String(), "1 site(s) could not be checked (rate limited, redirected") {
+	if !strings.Contains(out.String(), "1 site(s) could not be checked (blocked, rate limited, redirected") {
 		t.Fatalf("output = %q, want the redirected site counted as unchecked", out.String())
 	}
 }
@@ -225,6 +225,25 @@ func TestSearchSiteReportsWhenNoSiteCouldBeChecked(t *testing.T) {
 	}
 	if _, _, err := sc.searchSite(context.Background(), "john", []website{site("a", failing.URL), site("b", missing.URL)}); err != nil {
 		t.Fatalf("one site answered not-found: err = %v, want nil", err)
+	}
+}
+
+func TestSearchSiteCountsBlockedSitesAsUnchecked(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		}))
+		defer server.Close()
+
+		for errorCode, wantErr := range map[int]error{http.StatusNotFound: errNoSiteChecked, status: nil} {
+			sc := &searchClient{out: &bytes.Buffer{}, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
+			site := website{Name: "site", BaseURL: server.URL + "/{}", ErrorType: "status_code", ErrorCode: errorCode}
+
+			found, _, err := sc.searchSite(context.Background(), "john", []website{site})
+			if !errors.Is(err, wantErr) || len(found) != 0 {
+				t.Errorf("HTTP %d with errorCode %d: found = %v, err = %v, want none, %v", status, errorCode, found, err, wantErr)
+			}
+		}
 	}
 }
 

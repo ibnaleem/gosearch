@@ -81,7 +81,7 @@ func TestDataJSON(t *testing.T) {
 		}
 
 		switch w.ErrorType {
-		case "status_code", "unknown": // errorCode is optional: any status >= 400 counts as not found
+		case "status_code", "unknown": // errorCode is optional: most 4xx statuses count as not found
 		case "errorMsg", "profilePresence":
 			if w.ErrorMsg == "" {
 				t.Errorf("%s: errorType %s needs errorMsg", w.Name, w.ErrorType)

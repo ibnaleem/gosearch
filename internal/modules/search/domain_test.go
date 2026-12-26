@@ -66,8 +66,8 @@ func TestSearchDomainGivesUpOnHangingDomain(t *testing.T) {
 		if len(deadlines) != 2 || schemes[0] != "https" || schemes[1] != "http" {
 			t.Fatalf("%s: schemes = %v, want [https http]", host, schemes)
 		}
-		if !deadlines[0].Equal(deadlines[1]) {
-			t.Fatalf("%s: https and http attempts have different deadlines (%v vs %v); they must share one probeTimeout", host, deadlines[0], deadlines[1])
+		if left := deadlines[1].Sub(deadlines[0]); left <= 0 || left >= probeTimeout {
+			t.Fatalf("%s: http deadline is %v after https; https must leave http part of one probeTimeout", host, left)
 		}
 	}
 }
