@@ -114,9 +114,7 @@ func runScans(ctx context.Context, w io.Writer, usernames []string, jobs int, ti
 		slots <- struct{}{}
 		if ctx.Err() != nil {
 			<-slots
-			mu.Lock()
 			outcomes[i] = scanOutcome{username: username, status: scanStatusInterrupted, err: ctx.Err()}
-			mu.Unlock()
 			continue
 		}
 		wg.Go(func() {
@@ -160,11 +158,12 @@ func runScan(ctx context.Context, username string, timeout time.Duration, scan s
 	}()
 
 	summary := scan(ctx, username, out)
+	ctxErr := ctx.Err() // read once: the deadline can pass between two checks
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		outcome.status, outcome.err = scanStatusTimedOut, ctx.Err()
-	case ctx.Err() != nil:
-		outcome.status, outcome.err = scanStatusInterrupted, ctx.Err()
+	case errors.Is(ctxErr, context.DeadlineExceeded):
+		outcome.status, outcome.err = scanStatusTimedOut, ctxErr
+	case ctxErr != nil:
+		outcome.status, outcome.err = scanStatusInterrupted, ctxErr
 	case summary.successes == 0:
 		outcome.status = scanStatusFailed
 	default:
