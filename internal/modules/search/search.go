@@ -89,6 +89,9 @@ func (sc *searchClient) Name() string {
 }
 
 func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Result, error) {
+	// each scan has its own client, so its idle connections are of no further use
+	defer sc.httpClient.CloseIdleConnections()
+
 	domains, err := sc.searchDomain(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("%s(searchDomain): search domain: %w", sc.Name(), err)
