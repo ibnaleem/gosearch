@@ -68,37 +68,24 @@ func (hrc *hudsonRockClient) Search(ctx context.Context, query string) (*modules
 
 	var buffer strings.Builder
 
-	theme.Greenf("[+] Found %d info-stealer infection(s) for %s:", len(response.Stealers), query).Fprintln(hrc.out)
-	fmt.Fprintf(&buffer, "[+] Found %d info-stealer infection(s) for %s:\n", len(response.Stealers), query)
+	modules.Say(hrc.out, &buffer, "[+] Found %d info-stealer infection(s) for %s:", len(response.Stealers), query)
 
 	for index, entry := range response.Stealers {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
 
-		theme.Greenf(":: %03d :: %-18s : %s", index+1, "Stealer Family", entry.StealerFamily).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %s", "Date Compromised", entry.DateCompromised).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %s", "Computer Name", entry.ComputerName).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %s", "Operating System", entry.OperatingSystem).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %s", "IP", entry.IP).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %s", "Malware Path", strings.TrimSpace(entry.MalwarePath)).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %v", "Antiviruses", entry.Antiviruses).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %d", "Corporate Services", entry.TotalCorporateServices).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %d", "User Services", entry.TotalUserServices).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %s", "Top Passwords", strings.Join(entry.TopPasswords, ", ")).Fprintln(hrc.out)
-		theme.Greenf("          %-18s : %s", "Top Logins", strings.Join(entry.TopLogins, ", ")).Fprintln(hrc.out)
-
-		fmt.Fprintf(&buffer, ":: %03d :: %-18s : %s\n", index+1, "Stealer Family", entry.StealerFamily)
-		fmt.Fprintf(&buffer, "          %-18s : %s\n", "Date Compromised", entry.DateCompromised)
-		fmt.Fprintf(&buffer, "          %-18s : %s\n", "Computer Name", entry.ComputerName)
-		fmt.Fprintf(&buffer, "          %-18s : %s\n", "Operating System", entry.OperatingSystem)
-		fmt.Fprintf(&buffer, "          %-18s : %s\n", "IP", entry.IP)
-		fmt.Fprintf(&buffer, "          %-18s : %s\n", "Malware Path", strings.TrimSpace(entry.MalwarePath))
-		fmt.Fprintf(&buffer, "          %-18s : %v\n", "Antiviruses", entry.Antiviruses)
-		fmt.Fprintf(&buffer, "          %-18s : %d\n", "Corporate Services", entry.TotalCorporateServices)
-		fmt.Fprintf(&buffer, "          %-18s : %d\n", "User Services", entry.TotalUserServices)
-		fmt.Fprintf(&buffer, "          %-18s : %s\n", "Top Passwords", strings.Join(entry.TopPasswords, ", "))
-		fmt.Fprintf(&buffer, "          %-18s : %s\n", "Top Logins", strings.Join(entry.TopLogins, ", "))
+		modules.Say(hrc.out, &buffer, ":: %03d :: %-18s : %s", index+1, "Stealer Family", entry.StealerFamily)
+		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Date Compromised", entry.DateCompromised)
+		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Computer Name", entry.ComputerName)
+		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Operating System", entry.OperatingSystem)
+		modules.Say(hrc.out, &buffer, "          %-18s : %s", "IP", entry.IP)
+		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Malware Path", strings.TrimSpace(entry.MalwarePath))
+		modules.Say(hrc.out, &buffer, "          %-18s : %v", "Antiviruses", entry.Antiviruses)
+		modules.Say(hrc.out, &buffer, "          %-18s : %d", "Corporate Services", entry.TotalCorporateServices)
+		modules.Say(hrc.out, &buffer, "          %-18s : %d", "User Services", entry.TotalUserServices)
+		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Top Passwords", strings.Join(entry.TopPasswords, ", "))
+		modules.Say(hrc.out, &buffer, "          %-18s : %s", "Top Logins", strings.Join(entry.TopLogins, ", "))
 	}
 
 	if err := hrc.fileWriter.Write(query, buffer.String()); err != nil {
