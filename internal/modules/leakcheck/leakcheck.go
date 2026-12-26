@@ -33,6 +33,7 @@ type leakcheckClient struct {
 // leaked and which categories of data were exposed, never the values.
 type publicResponse struct {
 	Success bool           `json:"success"`
+	Error   string         `json:"error"`
 	Found   int            `json:"found"`
 	Fields  []string       `json:"fields"`
 	Sources []publicSource `json:"sources"`
@@ -46,6 +47,7 @@ type publicSource struct {
 // proResponse is the Pro API v2 shape: full breach records, one row per hit.
 type proResponse struct {
 	Success bool     `json:"success"`
+	Error   string   `json:"error"`
 	Found   int      `json:"found"`
 	Quota   int      `json:"quota"`
 	Result  []proRow `json:"result"`
@@ -123,6 +125,16 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 	}, nil
 }
 
+// responseError returns the error an unsuccessful response reports. "Not found"
+// is how LeakCheck says a term has no leaks, so it is not an error.
+func responseError(success bool, message string) error {
+	if success || strings.EqualFold(message, "Not found") {
+		return nil
+	}
+
+	return fmt.Errorf("LeakCheck returned an error: %q", message)
+}
+
 // lookup searches one term and files its output under fileKey, so every term in
 // a run (the username and the emails derived from it) lands in one report file.
 // It returns the number of leaks found. Pro when a key is set, public otherwise.
@@ -145,6 +157,10 @@ func (lc *leakcheckClient) searchPublic(ctx context.Context, term, fileKey strin
 			theme.Redf("[-] No leaks found for %s.", term).Fprintln(lc.out)
 			return 0, nil
 		}
+		return 0, fmt.Errorf("%s(searchPublic): %w", lc.Name(), err)
+	}
+
+	if err := responseError(response.Success, response.Error); err != nil {
 		return 0, fmt.Errorf("%s(searchPublic): %w", lc.Name(), err)
 	}
 
@@ -188,6 +204,10 @@ func (lc *leakcheckClient) searchPro(ctx context.Context, term, fileKey string) 
 			theme.Redf("[-] No leaks found for %s.", term).Fprintln(lc.out)
 			return 0, nil
 		}
+		return 0, fmt.Errorf("%s(searchPro): %w", lc.Name(), err)
+	}
+
+	if err := responseError(response.Success, response.Error); err != nil {
 		return 0, fmt.Errorf("%s(searchPro): %w", lc.Name(), err)
 	}
 
