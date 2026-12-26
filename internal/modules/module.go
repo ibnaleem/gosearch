@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/ibnaleem/gosearch/internal/config"
+	"github.com/ibnaleem/gosearch/internal/theme"
 )
 
 // ErrNotFound is returned by FetchJSON on HTTP 404. Callers decide whether a
@@ -48,6 +49,13 @@ type Module interface {
 type Result struct {
 	Module  string
 	Summary string
+}
+
+// Say prints one result line to out in green and adds the same line, without
+// the colour, to saved, the text that goes in the output file.
+func Say(out, saved io.Writer, format string, args ...any) {
+	theme.Greenf(format, args...).Fprintln(out)
+	fmt.Fprintf(saved, format+"\n", args...)
 }
 
 // FetchJSON sends a GET request to endpoint and decodes the JSON body into T.
