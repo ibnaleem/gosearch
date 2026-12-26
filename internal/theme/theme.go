@@ -10,45 +10,27 @@ import (
 )
 
 type Theme struct {
-	Reset     string
-	Bold      string
-	Underline string
-	Red       string
-	Green     string
-	Yellow    string
-	Blue      string
-	Magenta   string
-	Cyan      string
-	White     string
-	Gray      string
+	Reset  string
+	Red    string
+	Green  string
+	Yellow string
+	Cyan   string
 }
 
 var LightTheme = Theme{
-	Reset:     "\033[0m",
-	Bold:      "\033[1m",
-	Underline: "\033[4m",
-	Red:       "\033[31m",
-	Green:     "\033[32m",
-	Yellow:    "\033[33m",
-	Blue:      "\033[34m",
-	Magenta:   "\033[35m",
-	Cyan:      "\033[36m",
-	White:     "\033[37m",
-	Gray:      "\033[90m",
+	Reset:  "\033[0m",
+	Red:    "\033[31m",
+	Green:  "\033[32m",
+	Yellow: "\033[33m",
+	Cyan:   "\033[36m",
 }
 
 var DarkTheme = Theme{
-	Reset:     "\033[0m",
-	Bold:      "\033[1m",
-	Underline: "\033[4m",
-	Red:       "\033[91m",
-	Green:     "\033[92m",
-	Yellow:    "\033[93m",
-	Blue:      "\033[94m",
-	Magenta:   "\033[95m",
-	Cyan:      "\033[96m",
-	White:     "\033[97m",
-	Gray:      "\033[37m",
+	Reset:  "\033[0m",
+	Red:    "\033[91m",
+	Green:  "\033[92m",
+	Yellow: "\033[93m",
+	Cyan:   "\033[96m",
 }
 
 var CurrentTheme = DarkTheme
@@ -61,14 +43,6 @@ type Color string
 
 func (c Color) String() string {
 	return string(c)
-}
-
-func (c Color) Print() {
-	fmt.Print(c)
-}
-
-func (c Color) Println() {
-	fmt.Println(c)
 }
 
 func (c Color) Fprint(w io.Writer) {
@@ -105,24 +79,8 @@ func Yellow(args ...interface{}) Color {
 	return Text(fmt.Sprint(args...), CurrentTheme.Yellow)
 }
 
-func Blue(args ...interface{}) Color {
-	return Text(fmt.Sprint(args...), CurrentTheme.Blue)
-}
-
 func Cyan(args ...interface{}) Color {
 	return Text(fmt.Sprint(args...), CurrentTheme.Cyan)
-}
-
-func Magenta(args ...interface{}) Color {
-	return Text(fmt.Sprint(args...), CurrentTheme.Magenta)
-}
-
-func White(args ...interface{}) Color {
-	return Text(fmt.Sprint(args...), CurrentTheme.White)
-}
-
-func Gray(args ...interface{}) Color {
-	return Text(fmt.Sprint(args...), CurrentTheme.Gray)
 }
 
 func Redf(format string, args ...interface{}) Color {
@@ -137,26 +95,6 @@ func Yellowf(format string, args ...interface{}) Color {
 	return Text(fmt.Sprintf(format, args...), CurrentTheme.Yellow)
 }
 
-func Bluef(format string, args ...interface{}) Color {
-	return Text(fmt.Sprintf(format, args...), CurrentTheme.Blue)
-}
-
 func Cyanf(format string, args ...interface{}) Color {
 	return Text(fmt.Sprintf(format, args...), CurrentTheme.Cyan)
-}
-
-func Magentaf(format string, args ...interface{}) Color {
-	return Text(fmt.Sprintf(format, args...), CurrentTheme.Magenta)
-}
-
-func Whitef(format string, args ...interface{}) Color {
-	return Text(fmt.Sprintf(format, args...), CurrentTheme.White)
-}
-
-func Grayf(format string, args ...interface{}) Color {
-	return Text(fmt.Sprintf(format, args...), CurrentTheme.Gray)
-}
-
-func Bold(format string, args ...interface{}) Color {
-	return Text(fmt.Sprintf(format, args...), CurrentTheme.Bold)
 }
