@@ -201,19 +201,15 @@ func (dec *darkEyeClient) run(ctx context.Context, p product, fileKey string, pr
 func (dec *darkEyeClient) report(productName, fileKey, term string, records []record) {
 	var buffer strings.Builder
 
-	say := func(format string, args ...any) {
-		theme.Greenf(format, args...).Fprintln(dec.out)
-		fmt.Fprintf(&buffer, format+"\n", args...)
-	}
 	line := func(label, value string) {
 		if value != "" {
-			say("          %-9s %s", label, value)
+			modules.Say(dec.out, &buffer, "          %-9s %s", label, value)
 		}
 	}
 
-	say("[+] Found %d %s record(s) for %s:", len(records), productName, term)
+	modules.Say(dec.out, &buffer, "[+] Found %d %s record(s) for %s:", len(records), productName, term)
 	for index, rec := range records {
-		say(":: %03d :: %-9s %s", index+1, "Product:", rec.Product)
+		modules.Say(dec.out, &buffer, ":: %03d :: %-9s %s", index+1, "Product:", rec.Product)
 		line("Category:", rec.Category)
 		line("Title:", rec.Title)
 		line("Website:", rec.Website)

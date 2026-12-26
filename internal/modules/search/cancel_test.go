@@ -5,11 +5,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ibnaleem/gosearch/internal/config"
+	"github.com/ibnaleem/gosearch/internal/file"
 )
 
 func TestSearchSiteKeepsPartialResultsOnCancel(t *testing.T) {
@@ -82,31 +84,6 @@ func TestSearchSiteKeepsPartialResultsOnTimeout(t *testing.T) {
 	}
 }
 
-// a deadline used up by the domain search must not turn into a buildResources
-// error, or Search would drop the domains it already found
-func TestBuildResourcesReturnsNoSitesWhenContextDone(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	var out bytes.Buffer
-	sc := &searchClient{out: &out, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
-
-	resources, err := sc.buildResources(ctx)
-	if err != nil {
-		t.Fatalf("buildResources error = %v, want nil", err)
-	}
-	if resources == nil || len(resources.Websites) != 0 {
-		t.Fatalf("resources = %+v, want no sites", resources)
-	}
-	if strings.Contains(out.String(), "local copy") {
-		t.Fatalf("output = %q, a done context must not fall back to the local data.json", out.String())
-	}
-	if !strings.Contains(out.String(), "Site search skipped") {
-		t.Fatalf("output = %q, want a skipped site search notice", out.String())
-	}
-
-}
-
 func TestSearchSiteSkipsEmptySiteList(t *testing.T) {
 	var out bytes.Buffer
 	sc := &searchClient{out: &out, httpClient: config.NewHTTPClient(), noRedirectHTTPClient: config.NewHTTPClient()}
@@ -117,5 +94,21 @@ func TestSearchSiteSkipsEmptySiteList(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Fatalf("output = %q, want nothing printed for an empty site list", out.String())
+	}
+}
+
+func TestSearchLeavesNoEmptyFileOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	dir := t.TempDir()
+	var out bytes.Buffer
+	sites := []website{{Name: "site", BaseURL: "https://example.com/{}", ErrorType: "status_code"}}
+	if _, err := NewSearchClient(&out, file.NewFileWriter(dir), sites, true).Search(ctx, "john"); err != nil {
+		t.Fatal(err)
+	}
+
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("files = %v, err = %v, want none: an empty file means nothing was found", files, err)
 	}
 }

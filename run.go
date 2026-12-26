@@ -42,9 +42,10 @@ type moduleSummary struct {
 type scanStatus string
 
 const (
-	scanStatusCompleted scanStatus = "completed"
-	scanStatusFailed    scanStatus = "failed"
-	scanStatusTimedOut  scanStatus = "timed-out"
+	scanStatusCompleted   scanStatus = "completed"
+	scanStatusFailed      scanStatus = "failed"
+	scanStatusTimedOut    scanStatus = "timed-out"
+	scanStatusInterrupted scanStatus = "interrupted"
 )
 
 type scanOutcome struct {
@@ -103,6 +104,7 @@ func runModules(ctx context.Context, w io.Writer, query string, newModules []fun
 // runScans scans up to jobs usernames at once. With more than one job, each
 // scan's output is buffered and printed as one block when it finishes, so
 // concurrent scans never interleave; outcomes keep the order of usernames.
+// Once ctx is cancelled, usernames that haven't started count as interrupted.
 func runScans(ctx context.Context, w io.Writer, usernames []string, jobs int, timeout time.Duration, scan scanFunc) []scanOutcome {
 	outcomes := make([]scanOutcome, len(usernames))
 	slots := make(chan struct{}, max(min(jobs, len(usernames)), 1))
@@ -110,6 +112,11 @@ func runScans(ctx context.Context, w io.Writer, usernames []string, jobs int, ti
 	var wg sync.WaitGroup
 	for i, username := range usernames {
 		slots <- struct{}{}
+		if ctx.Err() != nil {
+			<-slots
+			outcomes[i] = scanOutcome{username: username, status: scanStatusInterrupted, err: ctx.Err()}
+			continue
+		}
 		wg.Go(func() {
 			defer func() { <-slots }()
 			// one scan at a time can't interleave, so it streams straight to w
@@ -135,7 +142,8 @@ func runScans(ctx context.Context, w io.Writer, usernames []string, jobs int, ti
 }
 
 // runScan completes when at least one module succeeded, fails when none did
-// or the scan panicked, and times out when its own deadline expires.
+// or the scan panicked, times out when its own deadline expires, and is
+// interrupted when ctx is cancelled.
 func runScan(ctx context.Context, username string, timeout time.Duration, scan scanFunc, out io.Writer) (outcome scanOutcome) {
 	outcome.username = username
 	if timeout > 0 {
@@ -150,9 +158,12 @@ func runScan(ctx context.Context, username string, timeout time.Duration, scan s
 	}()
 
 	summary := scan(ctx, username, out)
+	ctxErr := ctx.Err() // read once: the deadline can pass between two checks
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		outcome.status, outcome.err = scanStatusTimedOut, ctx.Err()
+	case errors.Is(ctxErr, context.DeadlineExceeded):
+		outcome.status, outcome.err = scanStatusTimedOut, ctxErr
+	case ctxErr != nil:
+		outcome.status, outcome.err = scanStatusInterrupted, ctxErr
 	case summary.successes == 0:
 		outcome.status = scanStatusFailed
 	default:
@@ -168,7 +179,11 @@ func writeScanSummary(w io.Writer, outcomes []scanOutcome) bool {
 	for _, outcome := range outcomes {
 		counts[outcome.status]++
 	}
-	fmt.Fprintf(w, ":: Scan Summary :: completed: %d, failed: %d, timed-out: %d\n",
+	fmt.Fprintf(w, ":: Scan Summary :: completed: %d, failed: %d, timed-out: %d",
 		counts[scanStatusCompleted], counts[scanStatusFailed], counts[scanStatusTimedOut])
+	if interrupted := counts[scanStatusInterrupted]; interrupted > 0 {
+		fmt.Fprintf(w, ", interrupted: %d", interrupted)
+	}
+	fmt.Fprintln(w)
 	return counts[scanStatusCompleted] == len(outcomes)
 }

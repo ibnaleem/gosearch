@@ -333,6 +333,35 @@ func TestRunScansAppliesTimeoutPerUsernameAndContinues(t *testing.T) {
 	}
 }
 
+func TestRunScansStopsStartingScansWhenInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var scanned []string
+	outcomes := runScans(ctx, io.Discard, []string{"done", "running", "waiting"}, 1, time.Minute, func(ctx context.Context, username string, _ io.Writer) moduleSummary {
+		scanned = append(scanned, username)
+		if username == "running" {
+			cancel()
+			<-ctx.Done()
+		}
+		return moduleSummary{successes: 1}
+	})
+
+	if len(scanned) != 2 {
+		t.Errorf("scanned = %v, want no scan started after the interrupt", scanned)
+	}
+	for i, want := range []scanStatus{scanStatusCompleted, scanStatusInterrupted, scanStatusInterrupted} {
+		if outcomes[i].status != want {
+			t.Errorf("%s status = %v, want %v", outcomes[i].username, outcomes[i].status, want)
+		}
+	}
+
+	var out bytes.Buffer
+	if writeScanSummary(&out, outcomes) || !strings.Contains(out.String(), "interrupted: 2") {
+		t.Errorf("summary = %q, want 2 interrupted scans reported as not completed", out.String())
+	}
+}
+
 func TestWriteScanSummaryCountsStatuses(t *testing.T) {
 	var out bytes.Buffer
 	if writeScanSummary(io.Discard, []scanOutcome{{status: scanStatusCompleted}}) != true {

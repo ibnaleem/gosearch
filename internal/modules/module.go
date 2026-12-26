@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/ibnaleem/gosearch/internal/config"
+	"github.com/ibnaleem/gosearch/internal/theme"
 )
 
 // ErrNotFound is returned by FetchJSON on HTTP 404. Callers decide whether a
@@ -50,6 +51,13 @@ type Result struct {
 	Summary string
 }
 
+// Say prints one result line to out in green and adds the same line, without
+// the colour, to saved, the text that goes in the output file.
+func Say(out, saved io.Writer, format string, args ...any) {
+	theme.Greenf(format, args...).Fprintln(out)
+	fmt.Fprintf(saved, format+"\n", args...)
+}
+
 // FetchJSON sends a GET request to endpoint and decodes the JSON body into T.
 // headers are applied after the defaults, so they can override Accept.
 // Errors are returned unlabelled; the caller wraps them with its module name.
@@ -83,7 +91,7 @@ func FetchJSON[T any](ctx context.Context, httpClient *http.Client, endpoint str
 	case status == http.StatusForbidden:
 		return nil, errors.New("access denied (HTTP 403)")
 
-	case status >= 400:
+	case status >= 300: // redirects are already followed, so a 3xx here has no answer
 		return nil, fmt.Errorf("unexpected status %d", status)
 	}
 

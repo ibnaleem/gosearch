@@ -2,14 +2,12 @@ package search
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,6 +25,7 @@ type searchClient struct {
 	out                  io.Writer
 	httpClient           *http.Client
 	noRedirectHTTPClient *http.Client
+	sites                []website
 	noFalsePositive      bool
 }
 
@@ -48,13 +47,13 @@ type website struct {
 	Cookies         []cookie `json:"cookies,omitempty"`
 }
 
-type resource struct {
-	Websites []website `json:"websites"`
-}
-
 // probeTimeout caps one site check; the slowest live site measured answered
 // in 8s, while a dead host otherwise holds the whole search for the 30s client timeout
 var probeTimeout = 15 * time.Second
+
+// maxHTTPSShare is the part of probeTimeout a domain's https attempt may use, so
+// a filtered https port leaves time for http
+const maxHTTPSShare = 2.0 / 3
 
 // maxMarkerBytes caps a page read to look for an errorMsg or profilePresence marker
 var maxMarkerBytes int64 = 5 << 20
@@ -70,7 +69,8 @@ var errNoSiteChecked = errors.New("no site could be checked")
 // a query used as a subdomain must be a single DNS label (RFC 1123)
 var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
-func NewSearchClient(out io.Writer, fileWriter *file.FileWriter, noFalsePositive bool) modules.Module {
+// NewSearchClient searches the sites returned by LoadSites.
+func NewSearchClient(out io.Writer, fileWriter *file.FileWriter, sites []website, noFalsePositive bool) modules.Module {
 	httpClient := config.NewPublicHTTPClient()
 
 	noRedirectHTTPClient := *httpClient
@@ -83,6 +83,7 @@ func NewSearchClient(out io.Writer, fileWriter *file.FileWriter, noFalsePositive
 		out:                  out,
 		httpClient:           httpClient,
 		noRedirectHTTPClient: &noRedirectHTTPClient,
+		sites:                sites,
 		noFalsePositive:      noFalsePositive,
 	}
 }
@@ -92,17 +93,15 @@ func (sc *searchClient) Name() string {
 }
 
 func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Result, error) {
+	// each scan has its own client, so its idle connections are of no further use
+	defer sc.httpClient.CloseIdleConnections()
+
 	domains, err := sc.searchDomain(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("%s(searchDomain): search domain: %w", sc.Name(), err)
 	}
 
-	resources, err := sc.buildResources(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%s(buildResources): %w", sc.Name(), err)
-	}
-
-	sites, uncertainSites, siteErr := sc.searchSite(ctx, query, resources.Websites)
+	sites, uncertainSites, siteErr := sc.searchSite(ctx, query, sc.sites)
 	if siteErr != nil && !errors.Is(siteErr, errNoSiteChecked) {
 		return nil, fmt.Errorf("%s(searchSite): search site: %w", sc.Name(), siteErr)
 	}
@@ -134,8 +133,9 @@ func (sc *searchClient) Search(ctx context.Context, query string) (*modules.Resu
 	// only a found domain makes this a successful search
 	failed := siteErr != nil && len(domains) == 0
 
-	// a failed search with nothing to save leaves no empty file behind
-	if buffer.Len() > 0 || !failed {
+	// an empty file means nothing was found, so a failed or interrupted search
+	// with nothing to save leaves none behind
+	if buffer.Len() > 0 || (!failed && ctx.Err() == nil) {
 		if err := sc.fileWriter.Write(query, buffer.String()); err != nil {
 			theme.Redf("[!] Could not write output file: %v", err).Fprintln(sc.out)
 		}
@@ -191,7 +191,14 @@ func (sc *searchClient) searchDomain(ctx context.Context, query string) ([]strin
 			// back to http; a domain that doesn't respond is just not found
 			var response *http.Response
 			for _, scheme := range []string{"https", "http"} {
-				request, err := http.NewRequestWithContext(domainCtx, http.MethodGet, scheme+"://"+domain, nil)
+				attemptCtx := domainCtx
+				if scheme == "https" {
+					httpsCtx, cancel := context.WithTimeout(domainCtx, time.Duration(float64(probeTimeout)*maxHTTPSShare))
+					defer cancel()
+					attemptCtx = httpsCtx
+				}
+
+				request, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, scheme+"://"+domain, nil)
 				if err != nil {
 					return
 				}
@@ -315,7 +322,7 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 		foundSites     []string
 		uncertainSites []string
 
-		// sites that were rate-limited, failed server-side, timed out or sent a
+		// sites that blocked the request, were rate-limited, failed server-side, timed out or sent a
 		// body too large to search for a marker, so they couldn't be checked;
 		// counted so they don't pass as "not found"
 		failedProbes int
@@ -425,7 +432,12 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 
 			defer response.Body.Close()
 
-			if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+			// bot protection answers 401 or 403 whether or not the profile exists,
+			// unless that is the status the site uses for a missing profile
+			blocked := (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) &&
+				response.StatusCode != site.ErrorCode
+
+			if blocked || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
 				mu.Lock()
 				failedProbes++
 				mu.Unlock()
@@ -494,7 +506,7 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 	slices.Sort(uncertainSites)
 
 	if failedProbes > 0 {
-		theme.Yellowf("[!] %d site(s) could not be checked (rate limited, redirected, server error or timeout)", failedProbes).Fprintln(sc.out)
+		theme.Yellowf("[!] %d site(s) could not be checked (blocked, rate limited, redirected, server error or timeout)", failedProbes).Fprintln(sc.out)
 	}
 
 	stopped := ctx.Err()
@@ -533,54 +545,6 @@ func (sc *searchClient) searchSite(ctx context.Context, query string, sites []we
 	}
 
 	return foundSites, uncertainSites, err
-}
-
-func (sc *searchClient) buildResources(ctx context.Context) (*resource, error) {
-	url := "https://raw.githubusercontent.com/ibnaleem/gosearch/refs/heads/main/data.json"
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("download data.json: %w", err)
-	}
-
-	// a network error and a non-200 response both fall back to the local copy
-	response, err := sc.httpClient.Do(request)
-	if err == nil {
-		defer response.Body.Close()
-
-		if response.StatusCode != http.StatusOK {
-			err = fmt.Errorf("HTTP %d", response.StatusCode)
-		}
-	}
-
-	var body []byte
-	if err == nil {
-		body, err = modules.ReadBody(response.Body, modules.MaxBodyBytes)
-		if err != nil && ctx.Err() != nil {
-			theme.Yellowf("[!] Site search skipped, the search ended before the site list was loaded").Fprintln(sc.out)
-			return &resource{}, nil
-		}
-
-	} else {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			theme.Yellowf("[!] Site search skipped, the search ended before the site list was loaded").Fprintln(sc.out)
-			return &resource{}, nil
-		}
-
-		theme.Yellowf("[!] Failed to download data.json (%v), using local copy instead...", err).Fprintln(sc.out)
-		body, err = os.ReadFile("data.json")
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("read data.json: %w", err)
-	}
-
-	var searchResources resource
-	if err := json.Unmarshal(body, &searchResources); err != nil {
-		return nil, fmt.Errorf("decode data.json: %w", err)
-	}
-
-	return &searchResources, nil
 }
 
 // placeholderInHost reports whether {} sits in the hostname, e.g. https://{}.tumblr.com

@@ -1,6 +1,7 @@
 package file
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,6 +36,25 @@ func NewFileWriter(path string) *FileWriter {
 		created:    make(map[string]os.FileInfo),
 		owners:     make(map[string]string),
 	}
+}
+
+// CheckWritable creates the output directory and a temporary file in it, so a
+// run that can't save anything fails before it scans.
+func (fw *FileWriter) CheckWritable() error {
+	if err := os.MkdirAll(fw.outputPath, 0700); err != nil {
+		return fmt.Errorf("create output directory: %w", err)
+	}
+
+	file, err := os.CreateTemp(fw.outputPath, ".gosearch-*")
+	if err != nil {
+		return fmt.Errorf("create test file: %w", err)
+	}
+
+	if err := errors.Join(file.Close(), os.Remove(file.Name())); err != nil {
+		return fmt.Errorf("remove test file: %w", err)
+	}
+
+	return nil
 }
 
 func (fw *FileWriter) Write(username, content string) error {

@@ -9,7 +9,7 @@ gosearch is a short-lived Go CLI. There is no server: build once, then each driv
 
 Drive it only through `scripts/verify.py` (Python 3 stdlib). Two facts make a bare `./gosearch -u name` misleading:
 
-- It downloads `data.json` from GitHub `main` on every scan. Local edits to `data.json` are ignored unless that download fails.
+- It downloads `data.json` from GitHub `main` once per run. Local edits to `data.json` are ignored unless that download fails.
 - Every scan sends the username to about 300 sites, 60 candidate domains and several breach APIs.
 
 The helper runs the binary behind a private proxy that reaches only the hosts you allow, so by default the local `data.json` is used and nothing leaves the machine. Run every command from the repo root.
