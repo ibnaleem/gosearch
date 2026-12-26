@@ -85,18 +85,15 @@ func (bdc *breachDirectoryClient) Search(ctx context.Context, query string) (*mo
 	fmt.Fprintf(&buffer, "[+] Found %d breach(es) for %s:\n", response.Found, query)
 
 	for index, entry := range response.Result {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
-		cracked, err := bdc.cracker.CrackHash(ctx, entry.Sha1)
-		if err != nil {
-			theme.Yellowf("[!] Could not crack hash: %v", err).Fprintln(bdc.out)
-		}
-
 		password := entry.Password
-		if err == nil && cracked != "" {
-			password = cracked
+		// once the search has ended, rows are still saved with the API's value
+		if ctx.Err() == nil {
+			cracked, err := bdc.cracker.CrackHash(ctx, entry.Sha1)
+			if err != nil {
+				theme.Yellowf("[!] Could not crack hash: %v", err).Fprintln(bdc.out)
+			} else if cracked != "" {
+				password = cracked
+			}
 		}
 
 		theme.Greenf(":: %03d :: %-9s %s", index+1, "Password:", password).Fprintln(bdc.out)

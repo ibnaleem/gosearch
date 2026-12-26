@@ -33,6 +33,7 @@ type leakcheckClient struct {
 // leaked and which categories of data were exposed, never the values.
 type publicResponse struct {
 	Success bool           `json:"success"`
+	Error   string         `json:"error"`
 	Found   int            `json:"found"`
 	Fields  []string       `json:"fields"`
 	Sources []publicSource `json:"sources"`
@@ -46,6 +47,7 @@ type publicSource struct {
 // proResponse is the Pro API v2 shape: full breach records, one row per hit.
 type proResponse struct {
 	Success bool     `json:"success"`
+	Error   string   `json:"error"`
 	Found   int      `json:"found"`
 	Quota   int      `json:"quota"`
 	Result  []proRow `json:"result"`
@@ -87,10 +89,8 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 		theme.Yellow("[!] No LEAKCHECK_API_KEY set; defaulting to the free LeakCheck public API.").Fprintln(lc.out)
 	}
 
-	total, err := lc.lookup(ctx, query, query)
-	if err != nil {
-		return nil, err
-	}
+	// the API rejects short usernames, but can still have leaks for their emails
+	total, lookupErr := lc.lookup(ctx, query, query)
 
 	emails := modules.CommonEmails(query)
 
@@ -101,22 +101,40 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 	}
 
 	for _, email := range emails {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
 		found, err := lc.lookup(ctx, email, query)
 		if err != nil {
-			return nil, err
+			// a rate limit or timeout would fail the remaining lookups too
+			lookupErr = errors.Join(lookupErr, err)
+			break
 		}
 
 		total += found
 	}
 
+	summary := fmt.Sprintf("%d leak(s) found", total)
+	if lookupErr != nil {
+		if total == 0 {
+			return nil, lookupErr
+		}
+
+		theme.Redf("[!] %v", lookupErr).Fprintln(lc.out)
+		summary += " (incomplete, not every lookup worked)"
+	}
+
 	return &modules.Result{
 		Module:  lc.Name(),
-		Summary: fmt.Sprintf("%d leak(s) found", total),
+		Summary: summary,
 	}, nil
+}
+
+// responseError returns the error an unsuccessful response reports. "Not found"
+// is how LeakCheck says a term has no leaks, so it is not an error.
+func responseError(success bool, message string) error {
+	if success || strings.EqualFold(message, "Not found") {
+		return nil
+	}
+
+	return fmt.Errorf("LeakCheck returned an error: %q", message)
 }
 
 // lookup searches one term and files its output under fileKey, so every term in
@@ -144,6 +162,10 @@ func (lc *leakcheckClient) searchPublic(ctx context.Context, term, fileKey strin
 		return 0, fmt.Errorf("%s(searchPublic): %w", lc.Name(), err)
 	}
 
+	if err := responseError(response.Success, response.Error); err != nil {
+		return 0, fmt.Errorf("%s(searchPublic): %w", lc.Name(), err)
+	}
+
 	if !response.Success || response.Found == 0 {
 		theme.Redf("[-] No leaks found for %s.", term).Fprintln(lc.out)
 		return 0, nil
@@ -161,10 +183,6 @@ func (lc *leakcheckClient) searchPublic(ctx context.Context, term, fileKey strin
 	}
 
 	for index, source := range response.Sources {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return 0, ctxErr
-		}
-
 		theme.Greenf(":: %03d :: %-9s %s (%s)", index+1, "Source:", source.Name, source.Date).Fprintln(lc.out)
 		fmt.Fprintf(&buffer, ":: %03d :: %-9s %s (%s)\n", index+1, "Source:", source.Name, source.Date)
 	}
@@ -191,6 +209,10 @@ func (lc *leakcheckClient) searchPro(ctx context.Context, term, fileKey string) 
 		return 0, fmt.Errorf("%s(searchPro): %w", lc.Name(), err)
 	}
 
+	if err := responseError(response.Success, response.Error); err != nil {
+		return 0, fmt.Errorf("%s(searchPro): %w", lc.Name(), err)
+	}
+
 	if !response.Success || response.Found == 0 {
 		theme.Redf("[-] No leaks found for %s.", term).Fprintln(lc.out)
 		return 0, nil
@@ -202,12 +224,9 @@ func (lc *leakcheckClient) searchPro(ctx context.Context, term, fileKey string) 
 	fmt.Fprintf(&buffer, "[+] Found %d leak(s) for %s:\n", response.Found, term)
 
 	for index, row := range response.Result {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return 0, ctxErr
-		}
-
 		password := row.Password
-		if looksHashed(password) {
+		// once the search has ended, rows are still saved with their raw hash
+		if ctx.Err() == nil && looksHashed(password) {
 			cracked, err := lc.cracker.CrackHash(ctx, password)
 			if err != nil {
 				theme.Yellowf("[!] Could not crack hash: %v", err).Fprintln(lc.out)

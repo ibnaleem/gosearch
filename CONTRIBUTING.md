@@ -82,7 +82,7 @@ $ ./tests https://yourwebsite.com/username-does-not-exist 0
 [*] Mode: 0 (Status Code)
 [+] Response: 404 Not Found
 ```
-Websites usually send `200 OK` for profiles that exist and `404 Not Found` for ones that don't. Some send `403 Forbidden` instead. That's fine, as long as an existing profile never gets the same status code as a missing one. Set `"errorType": "status_code"` and you're done:
+Websites usually send `200 OK` for profiles that exist and `404 Not Found` for ones that don't. Some send another code instead. That's fine, as long as an existing profile never gets the same status code as a missing one. Set `"errorType": "status_code"` and you're done:
 ```json
 {
   "name": "Your Website",
@@ -90,7 +90,7 @@ Websites usually send `200 OK` for profiles that exist and `404 Not Found` for o
   "errorType": "status_code"
 }
 ```
-`errorCode` is optional. Without it, any `4xx` means "not found". If the site uses a non-`4xx` code for missing users, put that code in `errorCode`. If that code is a redirect (`3xx`), also set `"follow_redirects": false`, otherwise `GoSearch` follows it and never sees the code.
+`errorCode` is optional. Without it, any `4xx` means "not found", except `401`, `403` and `429`, which mean the site could not be checked. If the site sends `401` or `403` for missing users, put that code in `errorCode`. If the site uses a non-`4xx` code for missing users, put that code in `errorCode`. If that code is a redirect (`3xx`), also set `"follow_redirects": false`, otherwise `GoSearch` follows it and never sees the code.
 
 #### `errorMsg`
 Some websites return the same status code whether the profile exists or not. In that case we have to look at the response body for an error message. It's often inside the `<title>` tag, but it can be anywhere. Pass the URL followed by mode `1`:

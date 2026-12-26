@@ -2,7 +2,6 @@ package weakpass
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,41 +43,13 @@ func (hc *HashCracker) CrackHash(ctx context.Context, hash string) (string, erro
 
 	endpoint := fmt.Sprintf("https://weakpass.com/api/v1/search/%s.json", url.PathEscape(hash))
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return "", fmt.Errorf("weakpass: build request: %w", err)
-	}
-
-	request.Header.Set("User-Agent", config.DefaultUserAgent)
-	request.Header.Set("Accept", "application/json")
-
-	response, err := hc.httpClient.Do(request)
-	if err != nil {
-		return "", fmt.Errorf("weakpass: send request: %w", err)
-	}
-
-	defer response.Body.Close()
-
-	switch {
-	case response.StatusCode == http.StatusNotFound:
+	response, err := modules.FetchJSON[weakpassResponse](ctx, hc.httpClient, endpoint, nil)
+	if errors.Is(err, modules.ErrNotFound) {
 		return "", nil
-
-	case response.StatusCode == http.StatusForbidden:
-		return "", errors.New("weakpass: rate limited or access denied (HTTP 403)")
-
-	case response.StatusCode < 200 || response.StatusCode >= 300:
-		return "", fmt.Errorf("weakpass: unexpected status %d", response.StatusCode)
 	}
-
-	body, err := modules.ReadBody(response.Body, modules.MaxBodyBytes)
 	if err != nil {
-		return "", fmt.Errorf("weakpass: read response: %w", err)
+		return "", fmt.Errorf("weakpass: %w", err)
 	}
 
-	var weakpassResponse weakpassResponse
-	if err := json.Unmarshal(body, &weakpassResponse); err != nil {
-		return "", fmt.Errorf("weakpass: decode response: %w", err)
-	}
-
-	return weakpassResponse.Password, nil
+	return response.Password, nil
 }

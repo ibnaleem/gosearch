@@ -22,13 +22,15 @@ func crackerReturning(status int, body string) *HashCracker {
 	})}}
 }
 
-func TestCrackHashForbiddenReturnsError(t *testing.T) {
-	got, err := crackerReturning(http.StatusForbidden, "").CrackHash(context.Background(), "abc")
-	if err == nil {
-		t.Fatal("err = nil, want an error on HTTP 403")
-	}
-	if got != "" {
-		t.Fatalf("got %q, want empty password", got)
+func TestCrackHashUncheckedLookupReturnsError(t *testing.T) {
+	for _, status := range []int{http.StatusNotModified, http.StatusForbidden, http.StatusTooManyRequests} {
+		got, err := crackerReturning(status, `{"pass":"x"}`).CrackHash(context.Background(), "abc")
+		if err == nil || !strings.HasPrefix(err.Error(), "weakpass: ") {
+			t.Errorf("HTTP %d: err = %v, want a weakpass error", status, err)
+		}
+		if got != "" {
+			t.Errorf("HTTP %d: got %q, want empty password", status, got)
+		}
 	}
 }
 
