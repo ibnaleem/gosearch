@@ -222,12 +222,9 @@ func (lc *leakcheckClient) searchPro(ctx context.Context, term, fileKey string) 
 	fmt.Fprintf(&buffer, "[+] Found %d leak(s) for %s:\n", response.Found, term)
 
 	for index, row := range response.Result {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return 0, ctxErr
-		}
-
 		password := row.Password
-		if looksHashed(password) {
+		// once the search has ended, rows are still saved with their raw hash
+		if ctx.Err() == nil && looksHashed(password) {
 			cracked, err := lc.cracker.CrackHash(ctx, password)
 			if err != nil {
 				theme.Yellowf("[!] Could not crack hash: %v", err).Fprintln(lc.out)
