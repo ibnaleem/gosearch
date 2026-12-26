@@ -100,14 +100,18 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 		theme.Greenf(":: %s", email).Fprintln(lc.out)
 	}
 
+	summary := "%d leak(s) found"
 	for _, email := range emails {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-
 		found, err := lc.lookup(ctx, email, query)
 		if err != nil {
-			return nil, err
+			if total == 0 {
+				return nil, err
+			}
+
+			// a rate limit or timeout would fail the remaining lookups too
+			theme.Redf("[!] %v", err).Fprintln(lc.out)
+			summary += " (incomplete, lookup stopped early)"
+			break
 		}
 
 		total += found
@@ -115,7 +119,7 @@ func (lc *leakcheckClient) Search(ctx context.Context, query string) (*modules.R
 
 	return &modules.Result{
 		Module:  lc.Name(),
-		Summary: fmt.Sprintf("%d leak(s) found", total),
+		Summary: fmt.Sprintf(summary, total),
 	}, nil
 }
 
@@ -161,10 +165,6 @@ func (lc *leakcheckClient) searchPublic(ctx context.Context, term, fileKey strin
 	}
 
 	for index, source := range response.Sources {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return 0, ctxErr
-		}
-
 		theme.Greenf(":: %03d :: %-9s %s (%s)", index+1, "Source:", source.Name, source.Date).Fprintln(lc.out)
 		fmt.Fprintf(&buffer, ":: %03d :: %-9s %s (%s)\n", index+1, "Source:", source.Name, source.Date)
 	}
