@@ -50,8 +50,9 @@ jobs:
           else add "🌱 new-contributor-pr"
           fi
 
-          conventional='^([a-z]+)(\([^)]*\))?!?:'
+          conventional='^([a-z]+)(\([^)]*\))?(!?):'
           if [[ "$TITLE" =~ $conventional ]]; then
+            if [ "${BASH_REMATCH[3]}" = "!" ]; then add "breaking-change"; fi
             case "${BASH_REMATCH[1]}" in
               fix) add "bug-fix" ;;
               feat) add "enhancement" ;;
@@ -65,6 +66,7 @@ jobs:
         files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
         touches() { grep -qE "$1" <<< "$files"; }
         if touches '\.go$'; then add "go"; fi
+        if touches '_test\.go$|^tests/'; then add "tests"; fi
         if touches '^data\.json$'; then add "data.json"; fi
         if touches '^[^/.]*\.md$'; then add "documentation"; fi
         if touches '^internal/modules/search/'; then add "area:search"; fi
@@ -107,6 +109,7 @@ jobs:
         elif [ "$ASSOCIATION" = CONTRIBUTOR ]; then add "🤝 contributor-issue"
         else add "🌱 new-contributor-issue"
         fi
+        if [ "$AUTHOR" != "$OWNER" ]; then add "needs-triage"; fi
 
         # The body can be too long for an environment variable, so fetch it.
         body=$(gh api "repos/$REPO/issues/$ISSUE" --jq '.body // ""')
@@ -121,6 +124,7 @@ jobs:
         if says 'perf|performance|slow'; then add "performance"; fi
         if says 'security|vulnerabilit(y|ies)'; then add "security"; fi
         if says 'maintenance|cleanup'; then add "maintenance"; fi
+        if says '(add|new|support|request) ([^ ]+ ){0,3}(sites?|websites?|platforms?)|(site|website|platform) (request|support)'; then add "site-request"; fi
 
         files=$(grep -oE '[A-Za-z0-9_./-]+' <<< "$body" | sed 's/\.*$//')
         mentions() { grep -qE "$1" <<< "$files"; }
