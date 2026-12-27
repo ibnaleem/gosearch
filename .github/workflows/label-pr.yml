@@ -29,10 +29,10 @@ jobs:
         ASSOCIATION: ${{ github.event.pull_request.author_association }}
         COMMITS: ${{ github.event.pull_request.commits }}
       run: |
-        if [ "$COMMITS" -lt 3 ]; then size="size: S"
-        elif [ "$COMMITS" -lt 10 ]; then size="size: M"
-        elif [ "$COMMITS" -le 20 ]; then size="size: L"
-        else size="size: XL"
+        if [ "$COMMITS" -lt 3 ]; then size="size:S"
+        elif [ "$COMMITS" -lt 10 ]; then size="size:M"
+        elif [ "$COMMITS" -le 20 ]; then size="size:L"
+        else size="size:XL"
         fi
         labels=(-f "labels[]=$size")
         add() { labels+=(-f "labels[]=$1"); }
@@ -43,13 +43,13 @@ jobs:
           elif [ "$AUTHOR_TYPE" = Bot ]; then :
           # CONTRIBUTOR means an earlier commit of theirs was merged.
           elif [ "$ASSOCIATION" = CONTRIBUTOR ]; then add "🤝 contributor-pr"
-          else add "new-contributor-pr"
+          else add "🌱 new-contributor-pr"
           fi
 
           conventional='^([a-z]+)(\([^)]*\))?!?:'
           if [[ "$TITLE" =~ $conventional ]]; then
             case "${BASH_REMATCH[1]}" in
-              fix) add "bug fix" ;;
+              fix) add "bug-fix" ;;
               feat) add "enhancement" ;;
               refactor) add "refactor" ;;
               perf) add "performance" ;;
@@ -63,17 +63,17 @@ jobs:
         if touches '\.go$'; then add "go"; fi
         if touches '^data\.json$'; then add "data.json"; fi
         if touches '^[^/.]*\.md$'; then add "documentation"; fi
-        if touches '^internal/modules/search/'; then add "area: search"; fi
-        if grep -v '^internal/modules/search/' <<< "$files" | grep -q '^internal/modules/'; then add "area: modules"; fi
-        if touches '^(main|run|run_test)\.go$|^internal/theme/'; then add "area: cli"; fi
-        if touches '^\.github/'; then add "area: ci"; fi
+        if touches '^internal/modules/search/'; then add "area:search"; fi
+        if grep -v '^internal/modules/search/' <<< "$files" | grep -q '^internal/modules/'; then add "area:modules"; fi
+        if touches '^(main|run|run_test)\.go$|^internal/theme/'; then add "area:cli"; fi
+        if touches '^\.github/'; then add "area:ci"; fi
 
         gh api "repos/$REPO/issues/$PR/labels" "${labels[@]}" --silent
 
         # Drop the old size once new commits move the PR into another one.
         current=$(gh api "repos/$REPO/issues/$PR/labels?per_page=100" --jq '.[].name')
         for old in S M L XL; do
-          if [ "size: $old" != "$size" ] && grep -qxF "size: $old" <<< "$current"; then
-            gh api -X DELETE "repos/$REPO/issues/$PR/labels/size:%20$old" --silent
+          if [ "size:$old" != "$size" ] && grep -qxF "size:$old" <<< "$current"; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/size:$old" --silent
           fi
         done
