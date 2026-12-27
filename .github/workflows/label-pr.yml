@@ -1,0 +1,38 @@
+name: Label PR
+
+# pull_request_target gives the token write access on PRs from forks.
+# Never check out or run code from the PR in this workflow.
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Label by author and commit count
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        PR: ${{ github.event.pull_request.number }}
+        AUTHOR: ${{ github.event.pull_request.user.login }}
+        AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        COMMITS: ${{ github.event.pull_request.commits }}
+      run: |
+        if [ "$COMMITS" -lt 3 ]; then size="size: S"
+        elif [ "$COMMITS" -lt 10 ]; then size="size: M"
+        elif [ "$COMMITS" -le 20 ]; then size="size: L"
+        else size="size: XL"
+        fi
+        labels=(-f "labels[]=$size")
+
+        # Bots such as Dependabot only get a size.
+        if [ "$AUTHOR" = "$OWNER" ]; then labels+=(-f "labels[]=👑 owner-pr")
+        elif [ "$AUTHOR_TYPE" != "Bot" ]; then labels+=(-f "labels[]=🤝 contributor-pr")
+        fi
+
+        gh api "repos/$REPO/issues/$PR/labels" "${labels[@]}" --silent
