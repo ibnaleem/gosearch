@@ -40,8 +40,10 @@ jobs:
         # Author and type are set once, so labels corrected by hand stay put.
         if [ "$ACTION" = opened ]; then
           if [ "$AUTHOR" = "$OWNER" ]; then add "👑 owner-pr"
+          elif [ "$AUTHOR_TYPE" = Bot ]; then :
           # CONTRIBUTOR means an earlier commit of theirs was merged.
-          elif [ "$ASSOCIATION" = CONTRIBUTOR ] && [ "$AUTHOR_TYPE" != Bot ]; then add "🤝 contributor-pr"
+          elif [ "$ASSOCIATION" = CONTRIBUTOR ]; then add "🤝 contributor-pr"
+          else add "new-contributor-pr"
           fi
 
           conventional='^([a-z]+)(\([^)]*\))?!?:'
