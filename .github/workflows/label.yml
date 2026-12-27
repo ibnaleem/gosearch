@@ -1,0 +1,139 @@
+name: Label
+
+# pull_request_target gives the token write access on PRs from forks.
+# Never check out or run code from the PR in this workflow.
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  pull-request:
+    if: github.event_name == 'pull_request_target'
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: label-pr-${{ github.event.pull_request.number }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Label by author, title, size and changed files
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        PR: ${{ github.event.pull_request.number }}
+        ACTION: ${{ github.event.action }}
+        TITLE: ${{ github.event.pull_request.title }}
+        AUTHOR: ${{ github.event.pull_request.user.login }}
+        AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        ASSOCIATION: ${{ github.event.pull_request.author_association }}
+      run: |
+        # Runs can start out of order, so the count in the event may be stale.
+        commits=$(gh api "repos/$REPO/pulls/$PR" --jq .commits)
+        if [ "$commits" -lt 3 ]; then size="size:S"
+        elif [ "$commits" -lt 10 ]; then size="size:M"
+        elif [ "$commits" -le 20 ]; then size="size:L"
+        else size="size:XL"
+        fi
+        labels=(-f "labels[]=$size")
+        add() { labels+=(-f "labels[]=$1"); }
+
+        # Author and type are set once, so labels corrected by hand stay put.
+        if [ "$ACTION" = opened ]; then
+          if [ "$AUTHOR" = "$OWNER" ]; then add "👑 owner-pr"
+          elif [ "$AUTHOR_TYPE" = Bot ]; then :
+          # CONTRIBUTOR means an earlier commit of theirs was merged.
+          elif [ "$ASSOCIATION" = CONTRIBUTOR ]; then add "🤝 contributor-pr"
+          else add "🌱 new-contributor-pr"
+          fi
+
+          conventional='^([a-z]+)(\([^)]*\))?(!?):'
+          if [[ "$TITLE" =~ $conventional ]]; then
+            if [ "${BASH_REMATCH[3]}" = "!" ]; then add "breaking-change"; fi
+            case "${BASH_REMATCH[1]}" in
+              fix) add "bug-fix" ;;
+              feat) add "enhancement" ;;
+              refactor) add "refactor" ;;
+              perf) add "performance" ;;
+              chore|ci|build) add "maintenance" ;;
+            esac
+          fi
+        fi
+
+        files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+        touches() { grep -qE "$1" <<< "$files"; }
+        if touches '\.go$'; then add "go"; fi
+        if touches '_test\.go$|^tests/'; then add "tests"; fi
+        if touches '^data\.json$'; then add "data.json"; fi
+        if touches '^[^/.]*\.md$'; then add "documentation"; fi
+        if touches '^internal/modules/search/'; then add "area:search"; fi
+        if grep -v '^internal/modules/search/' <<< "$files" | grep -q '^internal/modules/'; then add "area:modules"; fi
+        if touches '^(main|run|run_test)\.go$|^internal/theme/'; then add "area:cli"; fi
+        if touches '^\.github/'; then add "area:ci"; fi
+
+        gh api "repos/$REPO/issues/$PR/labels" "${labels[@]}" --silent
+
+        # Drop the old size once new commits move the PR into another one.
+        current=$(gh api "repos/$REPO/issues/$PR/labels?per_page=100" --jq '.[].name')
+        for old in S M L XL; do
+          if [ "size:$old" != "$size" ] && grep -qxF "size:$old" <<< "$current"; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/size:$old" --silent
+          fi
+        done
+
+  issue:
+    if: github.event_name == 'issues'
+    permissions:
+      issues: write
+    runs-on: ubuntu-latest
+    steps:
+    - name: Label by author, keywords and mentioned files
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        ISSUE: ${{ github.event.issue.number }}
+        TITLE: ${{ github.event.issue.title }}
+        AUTHOR: ${{ github.event.issue.user.login }}
+        AUTHOR_TYPE: ${{ github.event.issue.user.type }}
+        ASSOCIATION: ${{ github.event.issue.author_association }}
+      run: |
+        labels=()
+        add() { labels+=(-f "labels[]=$1"); }
+
+        if [ "$AUTHOR" = "$OWNER" ]; then add "👑 owner-issue"
+        elif [ "$AUTHOR_TYPE" = Bot ]; then :
+        elif [ "$ASSOCIATION" = CONTRIBUTOR ]; then add "🤝 contributor-issue"
+        else add "🌱 new-contributor-issue"
+        fi
+        if [ "$AUTHOR" != "$OWNER" ]; then add "needs-triage"; fi
+
+        # The body can be too long for an environment variable, so fetch it.
+        body=$(gh api "repos/$REPO/issues/$ISSUE" --jq '.body // ""')
+
+        # Whole words, in any case, anywhere in the title or body.
+        text="$TITLE"$'\n'"$body"
+        says() { grep -qiwE "$1" <<< "$text"; }
+        if says 'bugs?|buggy'; then add "bug"; fi
+        if says 'false[ -]positives?'; then add "false-positive"; fi
+        if says 'false[ -]negatives?'; then add "false-negative"; fi
+        if says 'features?|improvements?|enhancements?'; then add "enhancement"; fi
+        if says 'perf|performance|slow'; then add "performance"; fi
+        if says 'security|vulnerabilit(y|ies)'; then add "security"; fi
+        if says 'maintenance|cleanup'; then add "maintenance"; fi
+        if says '(add|new|support|request) ([^ ]+ ){0,3}(sites?|websites?|platforms?)|(site|website|platform) (request|support)'; then add "site-request"; fi
+
+        files=$(grep -oE '[A-Za-z0-9_./-]+' <<< "$body" | sed 's/\.*$//')
+        mentions() { grep -qE "$1" <<< "$files"; }
+        if mentions '\.go$'; then add "go"; fi
+        if mentions '^internal/modules/search/'; then add "area:search"; fi
+        if grep -v '^internal/modules/search/' <<< "$files" | grep -q '^internal/modules/'; then add "area:modules"; fi
+        if mentions '^(main|run|run_test)\.go$|^internal/theme/'; then add "area:cli"; fi
+        if mentions '^\.github/'; then add "area:ci"; fi
+
+        if [ "${#labels[@]}" -gt 0 ]; then
+          gh api "repos/$REPO/issues/$ISSUE/labels" "${labels[@]}" --silent
+        fi
