@@ -30,11 +30,12 @@ jobs:
         AUTHOR: ${{ github.event.pull_request.user.login }}
         AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
         ASSOCIATION: ${{ github.event.pull_request.author_association }}
-        COMMITS: ${{ github.event.pull_request.commits }}
       run: |
-        if [ "$COMMITS" -lt 3 ]; then size="size:S"
-        elif [ "$COMMITS" -lt 10 ]; then size="size:M"
-        elif [ "$COMMITS" -le 20 ]; then size="size:L"
+        # Runs can start out of order, so the count in the event may be stale.
+        commits=$(gh api "repos/$REPO/pulls/$PR" --jq .commits)
+        if [ "$commits" -lt 3 ]; then size="size:S"
+        elif [ "$commits" -lt 10 ]; then size="size:M"
+        elif [ "$commits" -le 20 ]; then size="size:L"
         else size="size:XL"
         fi
         labels=(-f "labels[]=$size")
