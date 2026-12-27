@@ -4,23 +4,29 @@ name: Label PR
 # Never check out or run code from the PR in this workflow.
 on:
   pull_request_target:
-    types: [opened]
+    types: [opened, synchronize]
 
 permissions:
   pull-requests: write
+
+concurrency:
+  group: label-pr-${{ github.event.pull_request.number }}
 
 jobs:
   label:
     runs-on: ubuntu-latest
     steps:
-    - name: Label by author and commit count
+    - name: Label by author, title, size and changed files
       env:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
         OWNER: ${{ github.repository_owner }}
         PR: ${{ github.event.pull_request.number }}
+        ACTION: ${{ github.event.action }}
+        TITLE: ${{ github.event.pull_request.title }}
         AUTHOR: ${{ github.event.pull_request.user.login }}
         AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        ASSOCIATION: ${{ github.event.pull_request.author_association }}
         COMMITS: ${{ github.event.pull_request.commits }}
       run: |
         if [ "$COMMITS" -lt 3 ]; then size="size: S"
@@ -29,10 +35,43 @@ jobs:
         else size="size: XL"
         fi
         labels=(-f "labels[]=$size")
+        add() { labels+=(-f "labels[]=$1"); }
 
-        # Bots such as Dependabot only get a size.
-        if [ "$AUTHOR" = "$OWNER" ]; then labels+=(-f "labels[]=👑 owner-pr")
-        elif [ "$AUTHOR_TYPE" != "Bot" ]; then labels+=(-f "labels[]=🤝 contributor-pr")
+        # Author and type are set once, so labels corrected by hand stay put.
+        if [ "$ACTION" = opened ]; then
+          if [ "$AUTHOR" = "$OWNER" ]; then add "👑 owner-pr"
+          # CONTRIBUTOR means an earlier commit of theirs was merged.
+          elif [ "$ASSOCIATION" = CONTRIBUTOR ] && [ "$AUTHOR_TYPE" != Bot ]; then add "🤝 contributor-pr"
+          fi
+
+          conventional='^([a-z]+)(\([^)]*\))?!?:'
+          if [[ "$TITLE" =~ $conventional ]]; then
+            case "${BASH_REMATCH[1]}" in
+              fix) add "bug fix" ;;
+              feat) add "enhancement" ;;
+              refactor) add "refactor" ;;
+              perf) add "performance" ;;
+              chore|ci|build) add "maintenance" ;;
+            esac
+          fi
         fi
 
+        files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+        touches() { grep -qE "$1" <<< "$files"; }
+        if touches '\.go$'; then add "go"; fi
+        if touches '^data\.json$'; then add "data.json"; fi
+        if touches '^[^/.]*\.md$'; then add "documentation"; fi
+        if touches '^internal/modules/search/'; then add "area: search"; fi
+        if grep -v '^internal/modules/search/' <<< "$files" | grep -q '^internal/modules/'; then add "area: modules"; fi
+        if touches '^(main|run|run_test)\.go$|^internal/theme/'; then add "area: cli"; fi
+        if touches '^\.github/'; then add "area: ci"; fi
+
         gh api "repos/$REPO/issues/$PR/labels" "${labels[@]}" --silent
+
+        # Drop the old size once new commits move the PR into another one.
+        current=$(gh api "repos/$REPO/issues/$PR/labels?per_page=100" --jq '.[].name')
+        for old in S M L XL; do
+          if [ "size: $old" != "$size" ] && grep -qxF "size: $old" <<< "$current"; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/size:%20$old" --silent
+          fi
+        done
