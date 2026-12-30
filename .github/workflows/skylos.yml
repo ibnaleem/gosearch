@@ -1,0 +1,22 @@
+name: Skylos
+
+# Pull requests only: there Skylos gates just the changed lines, while on a push
+# it would scan the whole repository and fail on existing findings.
+on:
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  skylos:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        # Skylos diffs against the base branch.
+        fetch-depth: 0
+
+    - name: Skylos - Python SAST, Dead Code Detection & PR Gate
+      uses: duriantaco/skylos@v5.14.0
