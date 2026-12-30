@@ -19,4 +19,4 @@ jobs:
         fetch-depth: 0
 
     - name: Skylos - Python SAST, Dead Code Detection & PR Gate
-      uses: duriantaco/skylos@v5.14.0
+      uses: duriantaco/skylos@8cbb86e0b57f28d9bc816b64a18d501089c6f01c # v5.14.0
